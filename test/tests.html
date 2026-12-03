@@ -1,0 +1,171 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>TrailPrep tests</title></head>
+<body><pre id="out">running…</pre>
+<script src="../js/plan.js"></script>
+<script src="../js/fff.js"></script>
+<script src="../js/strava.js"></script>
+<script>
+(async function () {
+  const out = [];
+  let fails = 0;
+  const ok = (c, msg) => { if (!c) { fails++; out.push('FAIL ' + msg); } };
+  const log = s => out.push(s);
+  try {
+    const { D, DAYS } = Plan;
+    const st = Plan.defaultState();
+    const plan = Plan.generate(st);
+    log(`weeks=${plan.weeks.length} start=${plan.start} peakKm=${plan.peakKm} lrPeak=${plan.lrPeak}`);
+    const code = s => ({ easy: 'E', recovery: 'r', long: 'L', b2b: 'B', quality: 'Q', strength: 's', shakeout: 'k', race: 'RACE', training: 'FT', match: 'M' }[s.type] || s.type);
+    for (const w of plan.weeks) {
+      const row = w.days.map(d => DAYS[d.wd] + ':' + ([...d.football, ...d.sessions].map(code).join('+') || '-')).join(' ');
+      log(`W${String(w.index + 1).padStart(2)} ${w.monday} ${w.phase.padEnd(8)}${w.recovery ? 'R' : ' '} ${String(Math.round(w.plannedKm)).padStart(3)}km long=${Plan.fmtDur(w.longestMin).padEnd(5)} load=${w.runLoad}+${w.footLoad} | ${row}${w.warnings.length ? '  ⚠ ' + w.warnings.join(' / ') : ''}`);
+      for (const d of w.days) {
+        const runs = d.sessions.filter(Plan.isRun);
+        ok(!(d.football.length && runs.length), `run on football day ${d.date}`);
+        ok(!(d.preMatch && d.sessions.some(s => ['long', 'b2b', 'quality'].includes(s.type))), `hard session day before match ${d.date}`);
+        ok(d.sessions.filter(s => s.type === 'strength').length <= 1, `2 strength sessions ${d.date}`);
+      }
+      if (w.phase !== 'race') ok(w.days.some(d => !d.football.length && !d.sessions.length), `no rest day in week ${w.index + 1}`);
+      ok(w.plannedKm < 110, `crazy volume week ${w.index + 1}`);
+    }
+    const raceDay = Plan.dayOf(plan, st.profile.raceDate);
+    ok(raceDay && raceDay.sessions.some(s => s.type === 'race'), 'race on race day');
+    // known matches
+    ok(Plan.matchInfo(st, '2026-12-13') && Plan.matchInfo(st, '2026-12-13').label.includes('Rieux'), 'match 13 Dec');
+    ok(!Plan.matchInfo(st, '2026-12-20'), 'no match 20 Dec');
+    // overrides
+    const st2 = Plan.defaultState();
+    st2.overrides['2026-12-08'] = [];
+    st2.overrides['2026-12-09'] = [{ type: 'easy', title: 'Test', durationMin: 30, distanceKm: 5, rpe: 3 }];
+    const p2 = Plan.generate(st2);
+    ok(Plan.dayOf(p2, '2026-12-08').sessions.length === 0, 'override rest');
+    ok(Plan.dayOf(p2, '2026-12-09').sessions[0].title === 'Test', 'override session');
+    // weekly mode
+    const st3 = Plan.defaultState();
+    st3.football.matchMode = 'weekly'; st3.football.matches = [];
+    ok(!!Plan.matchInfo(st3, '2026-12-20'), 'weekly mode match');
+    Plan.generate(st3);
+    // tiny plan
+    const st4 = Plan.defaultState(); st4.profile.raceDate = '2027-01-09';
+    const p4 = Plan.generate(st4); log('short plan weeks=' + p4.weeks.length + ' phases=' + p4.weeks.map(w => w.phase).join(','));
+
+    // FFF parser on the real calendar
+    const txt = await (await fetch('fff-sample.txt')).text();
+    const ms = FFF.parse(txt, 'ST JACUT');
+    log('FFF parsed ' + ms.length + ' matches:');
+    ms.forEach(m => log(`  ${m.date} ${m.time} ${m.label}`));
+    ok(ms.length === 26, 'expected 26 matches (22 league + 4 cup), got ' + ms.length);
+    const d6 = ms.find(m => m.date === '2026-12-06');
+    ok(d6 && d6.label === '@ Pluherlin La Gent' && d6.time === '15:00', 'parse 6 Dec: ' + JSON.stringify(d6));
+    const f14 = ms.find(m => m.date === '2027-02-14');
+    ok(f14 && f14.label === 'vs St Gorgon Etincelle', 'parse 14 Feb: ' + JSON.stringify(f14));
+    const cup = ms.find(m => m.date === '2026-08-23');
+    ok(cup && /cup/.test(cup.label), 'cup flag');
+    // preparation race 17 Apr 2027 (30 km / 700 m D+)
+    const rDay = Plan.dayOf(plan, '2027-04-17');
+    ok(rDay.sessions.some(s => s.type === 'race' && s.tuneUp), 'tune-up race on 17 Apr');
+    ok(Plan.dayOf(plan, '2027-04-16').sessions.length === 0, 'rest the day before the tune-up race');
+    for (const dd of ['2027-04-14', '2027-04-15', '2027-04-16', '2027-04-18', '2027-04-19', '2027-04-20']) {
+      ok(!Plan.dayOf(plan, dd).sessions.some(s => ['quality', 'long', 'b2b'].includes(s.type)), 'no hard session near the tune-up race ' + dd);
+    }
+    const rw = plan.weeks[Plan.weekIndexOf(plan, '2027-04-17')];
+    ok(rw.warnings.some(t => /day after/.test(t)), 'warning: match the day after the race');
+    log('Race week: ' + rw.days.map(d => DAYS[d.wd] + ':' + ([...d.football, ...d.sessions].map(s => s.type).join('+') || '-')).join(' ') + ' | ' + rw.warnings.join(' / '));
+    const nw = plan.weeks[rw.index + 1];
+    log('Week after: ' + nw.days.map(d => DAYS[d.wd] + ':' + ([...d.football, ...d.sessions].map(s => s.type).join('+') || '-')).join(' '));
+
+    // Strava matching (pure)
+    const st5 = Plan.defaultState();
+    const p5 = Plan.generate(st5);
+    const mkA = (id, date, sport, min, km) => Strava.mapActivity({ id, start_date_local: date + 'T18:00:00Z', sport_type: sport, name: sport + ' ' + date, moving_time: min * 60, distance: km * 1000 });
+    [mkA(1, '2026-12-08', 'Run', 45, 7.2), mkA(2, '2026-12-10', 'TrailRun', 30, 4.8), mkA(3, '2026-12-11', 'Soccer', 70, 6),
+     mkA(4, '2026-12-12', 'Run', 25, 4), mkA(5, '2026-12-09', 'Ride', 60, 25), mkA(6, '2026-12-08', 'WeightTraining', 25, 0)]
+      .forEach(a => { st5.activities[a.id] = a; });
+    st5.logs['2026-12-10-easy'] = { status: 'done', durationMin: 33, distanceKm: 5, rpe: 3, note: 'manual' };
+    const n5 = Strava.matchAll(st5, d => Plan.dayOf(p5, d), DAYS);
+    const linked = Object.values(st5.activities).filter(a => a.sessionId).map(a => a.id + '→' + a.sessionId);
+    log('Strava match: logged ' + n5 + ' | ' + linked.join(', '));
+    ok(n5 === 3, 'strava should log 3 sessions (Tue run, Tue strength, Fri football), got ' + n5);
+    ok(st5.activities['1'].sessionId === '2026-12-08-quality', 'run → Tue quality');
+    ok(st5.activities['3'].sessionId === '2026-12-11-training' && st5.logs['2026-12-11-training'].durationMin === 70, 'soccer → training, 70 min');
+    ok(st5.logs['2026-12-10-easy'].note === 'manual' && st5.logs['2026-12-10-easy'].activityId === '2', 'manual log kept, linked');
+    ok(!st5.activities['4'].sessionId && !st5.activities['5'].sessionId, 'Sat run + ride stay extras');
+    ok(Strava.matchAll(st5, d => Plan.dayOf(p5, d), DAYS) === 0, 'matching is idempotent');
+
+    const simple = FFF.parse('20/12/2026 15h00 vs Test FC', 'ST JACUT');
+    ok(simple.length === 1 && simple[0].date === '2026-12-20', 'simple format ' + JSON.stringify(simple));
+  } catch (e) {
+    fails++; out.push('EXCEPTION ' + e.stack);
+  }
+  out.unshift(fails ? `RESULT: ${fails} FAILURE(S)` : 'RESULT: ALL PASS');
+  document.getElementById('out').textContent = out.join('\n');
+})();
+</script>
+<pre id="ui">ui…</pre>
+<iframe id="app" src="../index.html" style="width:390px;height:844px"></iframe>
+<script>
+document.getElementById('app').addEventListener('load', function () {
+  const win = this.contentWindow, doc = this.contentDocument, res = [], errs = [];
+  win.addEventListener('error', e => errs.push(e.message));
+  try {
+    for (const tab of ['today', 'plan', 'football', 'coach', 'settings']) {
+      doc.querySelector(`.tabbar [data-tab="${tab}"]`).click();
+      res.push(`${tab}: ${doc.querySelector('#main').innerText.length} chars`);
+    }
+    doc.querySelector('.tabbar [data-tab="plan"]').click();
+    doc.querySelector('[data-action="week-next"]').click();
+    const sess = doc.querySelector('.sess:not(.t-match):not(.t-training)');
+    sess.click();
+    res.push('sheet: ' + doc.querySelector('#sheet-body').innerText.slice(0, 120).replace(/\s+/g, ' '));
+    // log the session
+    doc.querySelector('#logform button[type=submit]').click();
+    res.push('logged: ' + Object.keys(JSON.parse(win.localStorage.getItem('trailprep.v1')).logs).join(','));
+    // move it
+    doc.querySelector(`[data-id="${sess.dataset.id}"]`).click();
+    doc.querySelector('[data-action="move"]').click();
+    const st = JSON.parse(win.localStorage.getItem('trailprep.v1'));
+    res.push('overrides: ' + Object.keys(st.overrides).join(',') + ' logs: ' + Object.keys(st.logs).join(','));
+    // coach flow
+    doc.querySelector('.tabbar [data-tab="coach"]').click();
+    doc.querySelector('#coachReply').value = 'Sure.\n```json\n{"overrides":{"2026-12-15":[{"type":"easy","title":"Easy 30\'","durationMin":30,"distanceKm":4.5,"rpe":2}]},"football":{"addMatches":[{"date":"2026-12-20","label":"vs Cup","time":"14:30"}]},"note":"Lighter Tuesday, cup match"}\n```';
+    doc.querySelector('[data-action="coach-preview"]').click();
+    res.push('preview: ' + doc.querySelector('#main').innerText.match(/Changes proposed[\s\S]{0,140}/)[0].replace(/\s+/g, ' '));
+    doc.querySelector('[data-action="coach-apply"]').click();
+    const st2 = JSON.parse(win.localStorage.getItem('trailprep.v1'));
+    res.push('after apply: match20=' + st2.football.matches.some(m => m.date === '2026-12-20') + ' ov15=' + !!st2.overrides['2026-12-15'] + ' hist=' + st2.coachHistory.length);
+    doc.querySelector('[data-action="coach-undo"]').click();
+    const st3 = JSON.parse(win.localStorage.getItem('trailprep.v1'));
+    res.push('after undo: match20=' + st3.football.matches.some(m => m.date === '2026-12-20') + ' ov15=' + !!st3.overrides['2026-12-15']);
+    // Strava sync with a fake Strava API
+    const S = win.__trailprep.getState();
+    Object.assign(S.strava, { clientId: '123', clientSecret: 's', accessToken: 'a', refreshToken: 'r', expiresAt: Date.now() / 1000 + 3600 });
+    const fake = [
+      { id: 11, start_date_local: '2026-12-08T18:00:00Z', sport_type: 'Run', name: 'Hill sprints', moving_time: 2700, distance: 7100 },
+      { id: 12, start_date_local: '2026-12-12T10:00:00Z', sport_type: 'Run', name: 'Saturday jog', moving_time: 1500, distance: 4000 },
+    ];
+    let calls = [];
+    win.fetch = async (url, opt) => { calls.push(String(url).split('?')[0]); return { ok: true, status: 200, json: async () => (String(url).includes('page=1') ? fake : []) }; };
+    win.__trailprep.syncStrava(true).then(() => {
+      const st4 = JSON.parse(win.localStorage.getItem('trailprep.v1'));
+      res.push('strava sync: calls=' + calls.join(',') + ' acts=' + Object.keys(st4.activities).length + ' log08=' + JSON.stringify(st4.logs['2026-12-08-quality'] && st4.logs['2026-12-08-quality'].note));
+      doc.querySelector('.tabbar [data-tab="plan"]').click();
+      res.push('extra card shown: ' + !!doc.querySelector('.t-extra'));
+      res.push('secret stored locally: ' + !!st4.strava.clientSecret);
+      win.localStorage.clear();
+      // callback opened outside the app (no client id/secret in this storage)
+      const f2 = document.createElement('iframe');
+      f2.style.cssText = 'width:390px;height:844px';
+      f2.src = '../index.html?state=trailprep&code=CODE123&scope=read,activity:read_all';
+      f2.onload = () => setTimeout(() => {
+        const t = f2.contentDocument.querySelector('#stravaCodeShow');
+        res.push('callback outside app shows code: ' + (t && t.value));
+        res.push('url cleaned: ' + (f2.contentWindow.location.search === ''));
+        document.getElementById('ui').textContent = (errs.length ? 'UI ERRORS: ' + errs.join(' | ') : 'UI OK') + '\n' + res.join('\n');
+      }, 300);
+      document.body.appendChild(f2);
+    }).catch(e => { errs.push('SYNC ' + e.message); document.getElementById('ui').textContent = 'UI ERRORS: ' + errs.join(' | ') + '\n' + res.join('\n'); });
+  } catch (e) { errs.push('TEST ' + e.message); }
+  document.getElementById('ui').textContent = (errs.length ? 'UI ERRORS: ' + errs.join(' | ') : 'UI OK (pending)') + '\n' + res.join('\n');
+});
+</script>
+</body></html>
