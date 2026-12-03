@@ -1,1 +1,84 @@
 # TrailPrep
+
+A training plan for an ultra-trail (70 km, 500 m D+, 26 June 2027, goal 10 h) built **around football**: Friday training and Sunday matches are fixed, and the running is planned around them.
+
+It's a web app (PWA). You install it on the iPhone from Safari with "Add to Home Screen". No Mac and no App Store needed. All data stays on the phone.
+
+## What it does
+
+- **29-week plan** (7 Dec 2026 → 26 Jun 2027), in phases: Base → Build → Specific → Taper → Race week. Every 4th week is a recovery week.
+- **Football-aware rules**
+  - No running on football days.
+  - The day before a match is rest; the day after is rest or recovery.
+  - No hard session next to a match when it can be avoided.
+  - A match counts as the week's intensity, so there is one less quality session that week.
+  - Running volume is reduced in football weeks.
+  - **Big long runs and back-to-backs go on free weekends.** On match weekends the long run moves to Wednesday (capped at 2h30, adjustable in Settings).
+- **FFF calendar** for ST JACUT ESP 2026-27 is pre-loaded. To update it (cup rounds, rescheduled games), copy the calendar from fff.fr and paste it in *Football → Import*.
+- **Preparation races** (Settings): e.g. the 30 km / 700 m D+ trail on 17 Apr 2027.
+  - The race replaces that week's long run, and that week's volume is reduced by 20%.
+  - Rest the day before and recovery the day after; no intensity or long run within 3 days of the race.
+  - The following week's long run is shortened.
+  - The app warns about football clashes (e.g. the match the day after the 17 April trail).
+- **Logging**: done / skipped, duration, distance, RPE and notes. Minutes played are logged for football.
+- **Strava sync** (Settings → Strava), with no server: you create your own Strava API app, and its Client ID / Secret stay on the phone.
+  - Activities are imported when the app opens and matched to the plan. Runs match on the same day or ±1 day; *Soccer* matches football; strength matches strength.
+  - Manual logs are never overwritten.
+  - Unplanned activities show as "not planned" and count in the week's totals and the Claude prompt.
+  - Backups never contain the Strava keys.
+- **Edit the plan**: move a session, remove it, add a run, or make a day a rest day.
+- **Coach with Claude**: *Coach → Copy prompt* builds a prompt with your profile, football calendar, the next 3 weeks and your last 21 days of logs. Paste it into Claude, then paste Claude's answer back. The app previews the changes, applies them, and can undo them.
+
+## Put it on your iPhone (free, about 10 minutes, from Windows)
+
+The app must be served over HTTPS. The simplest free option is **GitHub Pages**, and you don't need git:
+
+1. Create a free account on <https://github.com>.
+2. **New repository**, named `trailprep`, set to *Public* (GitHub Pages is free for public repos; your training data is not in the code, it stays on your phone).
+3. In the repo: **Add file → Upload files**. Drag in everything inside this folder (`index.html`, `manifest.webmanifest`, `sw.js`, and the folders `css`, `js` and `icons`; `test` is optional). Click **Commit**.
+4. Go to **Settings → Pages**. Set *Source* to "Deploy from a branch", *Branch* to `main` / `(root)`, and click **Save**.
+5. After about a minute the site is at `https://<your-username>.github.io/trailprep/`.
+6. On the iPhone, open that link in **Safari**, tap **Share → Add to Home Screen**.
+
+Alternative: <https://app.netlify.com/drop>. Drag this folder onto the page; you need a free account to keep the site.
+
+### Updating the app later
+Upload the changed files again. Also change `VERSION` in `sw.js` (e.g. `trailprep-v2`) so the phone picks up the new version. Your data is not affected.
+
+### Backups
+*Settings → Export backup* saves a JSON file (to Files, AirDrop, email…). *Import backup* restores it. Do this from time to time: if you delete the app from the home screen, iOS deletes its data too.
+
+## Run it on the PC
+
+```powershell
+python -m http.server 8765 --directory "C:\Users\amorice\Documents\TrailPrep"
+```
+Then open <http://127.0.0.1:8765/>. Tests are at <http://127.0.0.1:8765/test/tests.html>.
+
+## Files
+
+| File | Role |
+|---|---|
+| `js/plan.js` | Plan engine (phases, volumes, placement around football, session templates) |
+| `js/fff.js` | Parser for a calendar copied from fff.fr |
+| `js/strava.js` | Strava login, activity import, matching activities to planned sessions |
+| `js/app.js` | UI, logging, edits, Claude prompt / answer |
+| `css/app.css` | Styles (light and dark) |
+| `sw.js`, `manifest.webmanifest` | Offline mode and home-screen install |
+| `test/` | Automated checks and a 390 px phone preview |
+
+## Connecting Strava
+
+1. Deploy the app first (GitHub Pages), because Strava needs its address.
+2. On <https://www.strava.com/settings/api> create an application:
+   - **Website**: the app URL.
+   - **Authorization Callback Domain**: just the domain, e.g. `yourname.github.io`.
+3. In the app, go to Settings → Strava. Paste the Client ID and Client Secret, then tap **Connect with Strava** and allow access to your activities.
+4. If Strava opens in Safari instead of in the app, the page shows a code. Copy it, open TrailPrep from the home screen, and go to Settings → Strava → *Connection code* → **Finish connection**.
+
+Apple Watch runs reach Strava through the Strava iPhone app (it can import workouts from Apple Health automatically). COROS and Suunto sync to Strava from their own apps.
+
+## Next steps
+
+- **Real Claude connector (MCP)**: a small server (e.g. a free Cloudflare Worker) would expose your plan to Claude as a custom connector. You'd just say "extra match Wednesday, calf sore" and Claude would update the plan directly, without copy-paste.
+- Heart-rate zones once you have the new watch.
