@@ -9,7 +9,7 @@
   const TOKEN = 'https://www.strava.com/oauth/token';
   const DEAUTH = 'https://www.strava.com/oauth/deauthorize';
   const API = 'https://www.strava.com/api/v3';
-  const RUN_TYPES = ['easy', 'recovery', 'long', 'b2b', 'quality', 'shakeout', 'race'];
+  const RUN_TYPES = ['easy', 'recovery', 'long', 'b2b', 'quality', 'shakeout', 'race', 'teamrun'];
 
   function redirectUri() { return location.origin + location.pathname; }
 

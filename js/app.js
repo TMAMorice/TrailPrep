@@ -98,10 +98,12 @@
   }
 
   // Replace the running/strength sessions of a day; keep logs attached to sessions that survive.
+  // Fixed sessions (team run) are never stored in overrides: the plan always re-adds them, and their logs stay.
   function setDay(date, sessions) {
+    sessions = sessions.filter(s => !s.fixed && s.type !== 'teamrun');
     const moved = {};
     sessions.forEach((s, i) => { if (s.id && state.logs[s.id]) moved[date + '-o' + i] = state.logs[s.id]; });
-    const old = dayFor(date).sessions;
+    const old = dayFor(date).sessions.filter(s => !s.fixed);
     old.forEach(s => { delete state.logs[s.id]; });   // ids change; surviving logs were re-keyed above
     Object.assign(state.logs, moved);
     state.overrides[date] = sessions.map(strip);
@@ -330,6 +332,12 @@
           <label>Training (min)<input type="number" inputmode="numeric" data-bind="football.trainingMin" data-kind="num" value="${f.trainingMin}"></label>
           <label>Match (min)<input type="number" inputmode="numeric" data-bind="football.matchMin" data-kind="num" value="${f.matchMin}"></label>
         </div>
+        <label class="switch-row"><span>Team run every week (running together, not football)</span><input type="checkbox" data-bind="football.teamRun" data-kind="bool" ${f.teamRun ? 'checked' : ''}></label>
+        ${f.teamRun ? `<div class="grid2">
+          <label>Team run day<select data-bind="football.teamRunWeekday" data-kind="num">${DAYS_LONG.map((d, i) => `<option value="${i}" ${i === f.teamRunWeekday ? 'selected' : ''}>${d}</option>`).join('')}</select></label>
+          <label>Team run (min)<input type="number" inputmode="numeric" data-bind="football.teamRunMin" data-kind="num" value="${f.teamRunMin}"></label>
+        </div>
+        <p class="small muted">Fixed in the plan during the season, except on match days and on dates where training is cancelled. It counts in your running km.</p>` : ''}
         <label>Match calendar
           <select data-bind="football.matchMode">
             <option value="list" ${f.matchMode === 'list' ? 'selected' : ''}>Only the matches listed below</option>
@@ -764,7 +772,8 @@
         <label>Notes<textarea name="note" rows="2" placeholder="Feeling, pain, weather…">${esc(log.note || '')}</textarea></label>
         <div class="btns"><button type="submit" class="primary">Save</button>${log.status ? '<button type="button" data-action="unlog" data-id="' + esc(id) + '">Clear log</button>' : ''}</div>
       </form>
-      ${foot ? '<p class="small muted">Football is fixed — edit matches in the Football tab.</p>' : `
+      ${foot ? '<p class="small muted">Football is fixed — edit matches in the Football tab.</p>'
+        : s.fixed ? '<p class="small muted">The team run is fixed — change its day or duration in the Football tab, or log it as skipped.</p>' : `
         <h4>Change</h4>
         <div class="grid2"><select id="moveTo" aria-label="Move to">${moveOpts.join('')}</select>
         <button data-action="move" data-id="${esc(id)}" data-date="${date}">Move</button></div>
@@ -815,7 +824,7 @@
 ## Me and my race
 - Race: ${p.raceName} on ${p.raceDate} (${D.diff(t, p.raceDate)} days from today ${t}), ${p.distanceKm} km, ${p.elevationM} m D+, goal ${fmtDur(p.goalMinutes)}.
 - Easy pace about ${fmtPace(p.easyPaceSec)}/km. Running volume when the plan started: ${p.currentWeeklyKm} km/week. Max ${p.runDaysMax} running days/week.${fitnessPrompt()}
-- I also play football (${f.team}): training on ${(f.trainingWeekdays || []).map(i => DAYS_LONG[i]).join(', ') || 'no day'} (${f.trainingMin} min), matches ${f.matchMin} min. Football is fixed: plan the running around it.
+- I also play football (${f.team}): training on ${(f.trainingWeekdays || []).map(i => DAYS_LONG[i]).join(', ') || 'no day'} (${f.trainingMin} min), matches ${f.matchMin} min. Football is fixed: plan the running around it.${f.teamRun ? ` Every ${DAYS_LONG[f.teamRunWeekday]} of the season I also run with the team (${f.teamRunMin} min, fixed, type "teamrun" in the plan — never put it in "overrides", it is kept automatically).` : ''}
 - Current phase: ${wNow ? PHASES[wNow.phase].label + ' (week ' + (wNow.index + 1) + '/' + plan.weeks.length + ')' : '-'}.
 - Preparation races: ${(p.races || []).map(r => `${r.date} ${r.name} (${r.distanceKm} km, ${r.elevationM || 0} m D+)`).join('; ') || 'none'}.
 
@@ -936,7 +945,7 @@ Rules: an override replaces ALL running/strength sessions of that date; [] means
       const toList = dayFor(to).sessions.concat([strip(s)]);
       const log = state.logs[s.id];
       setDay(from, fromList); setDay(to, toList);
-      if (log) state.logs[to + '-o' + (toList.length - 1)] = log;
+      if (log) state.logs[to + '-o' + (toList.filter(x => !x.fixed).length - 1)] = log;
       persist(); closeSheet(); render(true);
       toast(`Moved to ${fmtDay(to)}${dayFor(to).football.length ? ' — careful, football that day' : ''}`);
     },

@@ -30,6 +30,7 @@
     b2b:      { label: 'Back-to-back',  run: true },
     quality:  { label: 'Quality',       run: true },
     shakeout: { label: 'Shake-out',     run: true },
+    teamrun:  { label: 'Team run',      run: true },
     race:     { label: 'Race',          run: true },
     strength: { label: 'Strength',      run: false },
     cross:    { label: 'Cross-training', run: false },
@@ -85,6 +86,10 @@
         seasonEnd: '2027-05-30',
         trainingWeekdays: [4],     // Friday
         trainingMin: 90,
+        // team run: the squad runs together (not a football session). Fixed, counts as a run.
+        teamRun: true,
+        teamRunWeekday: 2,         // Wednesday
+        teamRunMin: 60,
         matchWeekday: 6,           // Sunday
         matchMin: 90,
         matchMode: 'list',         // 'weekly' = every match day in season; 'list' = only listed matches
@@ -154,6 +159,14 @@
     return ev;
   }
 
+  // team run with the squad: fixed on its weekday during the season, unless there is a match that day or it is cancelled
+  function teamRunOn(state, date) {
+    const f = state.football;
+    if (!f || !f.enabled || !f.teamRun || !inSeason(f, date)) return false;
+    if (D.wd(date) !== (f.teamRunWeekday == null ? 2 : f.teamRunWeekday)) return false;
+    return !matchInfo(state, date) && !(f.noTraining || []).includes(date);
+  }
+
   // ---------- session factory & templates ----------
   function mk(date, type, o) {
     return Object.assign({ id: date + '-' + type, date, type, title: TYPES[type] ? TYPES[type].label : type,
@@ -185,6 +198,7 @@
   const WHY = {
     easy: 'Builds your aerobic engine and running economy with little fatigue. Most of your running should feel like this.',
     recovery: 'Promotes blood flow to speed up recovery. It should feel almost too easy.',
+    teamrun: 'Counts as one of your weekly runs. Its kilometres are part of your volume, so the plan adds fewer easy runs.',
     long: 'The key session for an ultra: trains endurance, fat burning, legs, gut (fuelling) and kit on long efforts.',
     b2b: 'Running on tired legs the day after the long run simulates the second half of the ultra without one huge, risky run.',
     quality: 'Raises your threshold and power, so your easy pace gets faster and climbs feel easier.',
@@ -237,6 +251,20 @@
       steps.push(st('Strides', "4–6 × 20''", 'strides', 'At the end, on flat ground. Walk back between each one.'));
     }
     return mk(date, 'easy', { title: 'Easy ' + fmtDur(min), durationMin: min, distanceKm: kmFor(min, p.easyPaceSec), rpe: 3, details: det, steps });
+  }
+
+  function teamRunSession(date, state) {
+    const p = state.profile, min = +state.football.teamRunMin || 60;
+    return mk(date, 'teamrun', {
+      id: date + '-teamrun', fixed: true,
+      title: 'Team run ' + fmtDur(min), durationMin: min, distanceKm: kmFor(min, p.easyPaceSec), rpe: 4,
+      details: 'Fixed: run with the team. Stay conversational if you can. If the group pushes the pace, it becomes a harder session: then keep the next day really easy.',
+      steps: [
+        st('With the group', fmtDur(min), 'easy', 'Aim for easy to steady effort. Running together is great for consistency — do not race your teammates.'),
+        st('If the pace is high', '', 'steady', 'Fine once in a while, but stay below threshold (you should still manage short sentences). Tell the coach in your notes.'),
+      ],
+      where: 'With the team, from the club.',
+    });
   }
 
   function recoverySession(date, p) {
@@ -458,6 +486,10 @@
       if (matchInfo(state, D.add(d.date, 1))) w.warnings.push(`Match the day after ${r.name}: legs will be heavy and injury risk is higher — skip it or play limited minutes.`);
       if (w.phase === 'taper') w.warnings.push(`${r.name} falls in the taper: keep it very easy or reconsider it.`);
     }
+    // fixed team run (e.g. every Wednesday of the season); not on a race day or the day before
+    for (const d of days) {
+      if (teamRunOn(state, d.date) && !d.raceDay && !d.preRace && !d.hasTraining) d.sessions.push(teamRunSession(d.date, state));
+    }
     if (days.some(d => d.preRace || d.postRace) && !raceDays.length) {
       w.warnings.push('Preparation race around the start/end of this week: the days next to it are kept easy.');
     }
@@ -507,8 +539,10 @@
     }
 
     // 2) quality sessions (a match already counts as intensity)
-    let nQ = 1;
-    if (w.phase === 'build' && !w.recovery && nMatch === 0 && !w.tuneUp) nQ = 2;
+    // the team run already adds a group session: then max 1 quality, and none in recovery weeks
+    const teamRun = days.some(d => d.sessions.some(s => s.type === 'teamrun'));
+    let nQ = teamRun && w.recovery ? 0 : 1;
+    if (w.phase === 'build' && !w.recovery && nMatch === 0 && !w.tuneUp && !teamRun) nQ = 2;
     const qOrder = [1, 3, 2, 0, 5, 4, 6];
     for (let q = 0; q < nQ; q++) {
       let d = qOrder.map(i => days[i]).find(d => okHard(d) && !isHard(d.wd - 1) && !isHard(d.wd + 1));
@@ -528,7 +562,7 @@
     const slots = Math.min(cands.length, Math.max(0, p.runDaysMax - runDays()), Math.max(0, restDays() - 1));
     let nE = remaining >= 4 ? Math.min(slots, Math.ceil(remaining / 11)) : 0;
     // keep at least one easy run in normal training weeks (frequency matters, not only the long run)
-    if (nE === 0 && slots > 0 && !w.recovery && ['base', 'build', 'specific'].includes(w.phase)) nE = 1;
+    if (nE === 0 && slots > 0 && !w.recovery && !teamRun && ['base', 'build', 'specific'].includes(w.phase)) nE = 1;
     const chosen = cands.slice(0, nE);
     chosen.filter(recov).forEach(d => {
       const s = recoverySession(d.date, p); d.sessions.push(s); remaining -= s.distanceKm;
@@ -597,8 +631,9 @@
     for (const d of w.days) {
       const ov = state.overrides && state.overrides[d.date];
       if (Array.isArray(ov)) {
-        d.sessions = ov.map((s, i) => Object.assign({ rpe: 3, durationMin: 0, distanceKm: 0, details: '', title: (TYPES[s.type] || {}).label || 'Session' },
-          s, { id: d.date + '-o' + i, date: d.date }));
+        const fixed = d.sessions.filter(s => s.fixed);   // the team run is fixed like football: edits never remove it
+        d.sessions = fixed.concat(ov.filter(s => s && s.type !== 'teamrun').map((s, i) => Object.assign({ rpe: 3, durationMin: 0, distanceKm: 0, details: '', title: (TYPES[s.type] || {}).label || 'Session' },
+          s, { id: d.date + '-o' + i, date: d.date })));
         d.overridden = true;
       }
     }
@@ -750,5 +785,5 @@
     race:     { label: 'Race week', desc: 'Rest, sleep, carbs. You are ready.' },
   };
 
-  global.Plan = { D, DAYS, DAYS_LONG, TYPES, PHASES, isRun, fmtDur, fmtPace, defaultState, matchInfo, footballOn, generate, fitness, zones, guide, weekIndexOf, dayOf, racePaceSec };
+  global.Plan = { D, DAYS, DAYS_LONG, TYPES, PHASES, isRun, fmtDur, fmtPace, defaultState, matchInfo, footballOn, teamRunOn, generate, fitness, zones, guide, weekIndexOf, dayOf, racePaceSec };
 })(typeof window !== 'undefined' ? window : globalThis);
