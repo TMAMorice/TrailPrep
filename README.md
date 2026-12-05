@@ -23,6 +23,7 @@ It's a web app (PWA). You install it on the iPhone from Safari with "Add to Home
   - The app warns about football clashes (e.g. the match the day after the 17 April trail).
 - **Session guide**: tap a session to see what to do step by step (warm-up, main part, reps and recoveries, cool-down). Each step shows its effort, target pace (from your easy pace) and how it should feel. You also get why the session matters, where to do it and what to bring. Long runs, races and runs over 75' include an eating & drinking plan: before, carbs and water per hour with totals for that run, salt, food ideas, and recovery after. The Today screen shows your **next run**.
 - **iPhone Calendar & reminders** (Settings): exports your runs as an .ics file into the Calendar app. You choose the run times for weekdays and the weekend, a reminder 30'/1h/2h before plus one at 20:00 the evening before, and whether to include strength and football. Each event contains the instructions. Reminders are shown by the Calendar app, so no server is needed. Export again after the plan changes.
+- **Language: English or French** (Settings → Language). *Auto* follows the iPhone's language. Everything switches: screens, sessions, the step-by-step guide, eating tips, warnings, dates, calendar events, and Claude's answers. Edits Claude made earlier stay in the language they were written in.
 - **Logging**: done / skipped, duration, distance, RPE and notes. Minutes played are logged for football.
 - **Strava sync** (Settings → Strava), with no server: you create your own Strava API app, and its Client ID / Secret stay on the phone.
   - Activities are imported when the app opens and matched to the plan. Runs match on the same day or ±1 day; *Soccer* matches football; strength matches strength.
@@ -67,6 +68,8 @@ Then open <http://127.0.0.1:8765/>. Tests are at <http://127.0.0.1:8765/test/tes
 | `js/fff.js` | Parser for a calendar copied from fff.fr |
 | `js/strava.js` | Strava login, activity import, matching activities to planned sessions |
 | `js/app.js` | UI, logging, edits, Claude prompt / answer |
+| `js/i18n.js` | French translations (the English text is the key) |
+| `js/calendar.js` | iPhone Calendar export (.ics) with reminders |
 | `css/app.css` | Styles (light and dark) |
 | `sw.js`, `manifest.webmanifest` | Offline mode and home-screen install |
 | `test/` | Automated checks and a 390 px phone preview |

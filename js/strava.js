@@ -9,6 +9,7 @@
   const TOKEN = 'https://www.strava.com/oauth/token';
   const DEAUTH = 'https://www.strava.com/oauth/deauthorize';
   const API = 'https://www.strava.com/api/v3';
+  const T = (s, v) => (global.I18N ? global.I18N.T(s, v) : String(s).replace(/\{(\w+)\}/g, (m, k) => (v && v[k] != null ? v[k] : m)));
   const RUN_TYPES = ['easy', 'recovery', 'long', 'b2b', 'quality', 'shakeout', 'race', 'teamrun'];
 
   function redirectUri() { return location.origin + location.pathname; }
@@ -25,10 +26,10 @@
     let r;
     try {
       r = await fetch(TOKEN, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params) });
-    } catch (e) { throw new Error('No connection to Strava'); }
+    } catch (e) { throw new Error(T('No connection to Strava')); }
     if (!r.ok) {
-      let msg = 'Strava refused the request (' + r.status + ')';
-      if (r.status === 400 || r.status === 401) msg += ' — check the Client ID / Secret, or reconnect';
+      let msg = T('Strava refused the request ({s})', { s: r.status });
+      if (r.status === 400 || r.status === 401) msg += ' — ' + T('check the Client ID / Secret, or reconnect');
       throw new Error(msg);
     }
     return r.json();
@@ -43,7 +44,7 @@
   }
 
   async function ensureToken(cfg) {
-    if (!cfg.refreshToken) throw new Error('Not connected to Strava');
+    if (!cfg.refreshToken) throw new Error(T('Not connected to Strava'));
     if (cfg.accessToken && cfg.expiresAt && cfg.expiresAt - 300 > Date.now() / 1000) return cfg;
     const j = await tokenRequest({ client_id: cfg.clientId, client_secret: cfg.clientSecret, refresh_token: cfg.refreshToken, grant_type: 'refresh_token' });
     cfg.accessToken = j.access_token; cfg.refreshToken = j.refresh_token; cfg.expiresAt = j.expires_at;
@@ -78,10 +79,10 @@
       const q = new URLSearchParams({ after: String(Math.floor(afterEpoch)), per_page: '100', page: String(page) });
       let r;
       try { r = await fetch(API + '/athlete/activities?' + q, { headers: { Authorization: 'Bearer ' + cfg.accessToken } }); }
-      catch (e) { throw new Error('No connection to Strava'); }
-      if (r.status === 401) throw new Error('Strava access expired or missing "activities" permission — reconnect');
-      if (r.status === 429) throw new Error('Strava rate limit reached — try again in 15 minutes');
-      if (!r.ok) throw new Error('Strava error ' + r.status);
+      catch (e) { throw new Error(T('No connection to Strava')); }
+      if (r.status === 401) throw new Error(T('Strava access expired or missing "activities" permission — reconnect'));
+      if (r.status === 429) throw new Error(T('Strava rate limit reached — try again in 15 minutes'));
+      if (!r.ok) throw new Error(T('Strava error {s}', { s: r.status }));
       const list = await r.json();
       list.forEach(a => out.push(mapActivity(a)));
       if (list.length < 100) break;
@@ -134,7 +135,7 @@
         status: 'done', durationMin: a.movingMin,
         distanceKm: a.kind === 'run' ? a.distanceKm : undefined,
         rpe: target.rpe || 3,
-        note: 'Strava: ' + a.name + (off ? ' (done on ' + DAYS[wd] + ')' : ''),
+        note: 'Strava: ' + a.name + (off ? ' ' + T('(done on {d})', { d: DAYS[wd] }) : ''),
         source: 'strava', activityId: a.id, at: new Date().toISOString(),
       };
       logged++;

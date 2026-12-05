@@ -1,6 +1,7 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>TrailPrep tests</title></head>
 <body><pre id="out">running…</pre>
+<script src="../js/i18n.js"></script>
 <script src="../js/plan.js"></script>
 <script src="../js/fff.js"></script>
 <script src="../js/strava.js"></script>
@@ -173,6 +174,27 @@
 
     const simple = FFF.parse('20/12/2026 15h00 vs Test FC', 'ST JACUT');
     ok(simple.length === 1 && simple[0].date === '2026-12-20', 'simple format ' + JSON.stringify(simple));
+
+    // French mode
+    const ph = s => (String(s).match(/\{\w+\}|<\/?\w+/g) || []).sort().join(',');
+    const badPh = Object.keys(I18N.FR).filter(k => ph(k) !== ph(I18N.FR[k]));
+    ok(badPh.length === 0, 'FR keeps placeholders and tags ' + badPh.slice(0, 3).join(' | '));
+    I18N.set('fr'); Plan.relabel();
+    try {
+      const fp = Plan.generate(st), texts = [];
+      for (const w of fp.weeks) { texts.push(...w.warnings); for (const d of w.days) for (const x of [...d.sessions, ...d.football]) {
+        const g = Plan.guide(x, st.profile, w.phase);
+        texts.push(x.title, x.details || '', g.why || '', g.where || '', g.bring || '', ...g.steps.map(s => s.label + ' ' + (s.note || '')));
+        if (g.fuel) texts.push(...g.fuel.before, ...g.fuel.during, ...g.fuel.after);
+      } }
+      const eng = texts.filter(t => /\b(the|and|with|your|easy|run|before|after|walk)\b/i.test(t));
+      ok(eng.length === 0, 'French plan has no English text ' + eng.slice(0, 2).join(' | '));
+      ok(fp.weeks[0].days[5].sessions.some(s => /^Sortie longue/.test(s.title)), 'French long-run title');
+      ok(Plan.DAYS[0] === 'Lun' && Plan.TYPES.teamrun.label === 'Footing collectif', 'French days and types');
+      const fcal = TrailCalendar.build(fp, st, { from: '2026-12-07', weeks: 1 }, Plan);
+      ok(/Demain :/.test(fcal.text), 'French calendar reminders');
+    } finally { I18N.set('en'); Plan.relabel(); }
+    ok(Plan.DAYS[0] === 'Mon' && Plan.generate(st).weeks[0].days[5].sessions.some(s => /^Long run/.test(s.title)), 'back to English');
   } catch (e) {
     fails++; out.push('EXCEPTION ' + e.stack);
   }

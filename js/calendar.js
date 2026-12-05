@@ -5,6 +5,7 @@
 (function (global) {
   'use strict';
 
+  const T = (s, v) => (global.I18N ? global.I18N.T(s, v) : String(s).replace(/\{(\w+)\}/g, (m, k) => (v && v[k] != null ? v[k] : m)));
   const pad = n => String(n).padStart(2, '0');
   const esc = s => String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 
@@ -39,10 +40,10 @@
       if (x.note) lines.push('  ' + x.note);
       if (x.rec) lines.push('  ↺ ' + x.rec);
     }
-    if (g.fuel) lines.push('', 'Eat & drink: carbs ' + g.fuel.carbs + ', water ' + g.fuel.water + '.', g.fuel.during[0]);
-    if (g.bring) lines.push('', 'Bring: ' + g.bring);
+    if (g.fuel) lines.push('', T('Eat & drink: carbs {c}, water {w}.', { c: g.fuel.carbs, w: g.fuel.water }), g.fuel.during[0]);
+    if (g.bring) lines.push('', T('Bring:') + ' ' + g.bring);
     if (!g.steps.length && s.details) lines.push(s.details);
-    if (url) lines.push('', 'Details and logging: ' + url);
+    if (url) lines.push('', T('Details and logging:') + ' ' + url);
     return lines.join('\n');
   }
 
@@ -88,7 +89,7 @@
           }
           if (o.evening && !foot) {
             const before = start + (24 * 60 - 20 * 60);   // from 20:00 the day before to the start
-            lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc('Tomorrow: ' + s.title + (g.fuel ? ' — prepare food and drinks' : '')), 'TRIGGER:-PT' + before + 'M', 'END:VALARM');
+            lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc(T('Tomorrow:') + ' ' + s.title + (g.fuel ? ' — ' + T('prepare food and drinks') : '')), 'TRIGGER:-PT' + before + 'M', 'END:VALARM');
           }
           lines.push('END:VEVENT');
           ev.push(...lines);

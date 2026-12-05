@@ -1,8 +1,8 @@
 /* TrailPrep service worker - offline cache of the app shell.
  * Bump VERSION whenever you deploy a change so phones pick it up. */
-const VERSION = 'trailprep-v5';
+const VERSION = 'trailprep-v7';
 const SHELL = [
-  './', 'index.html', 'css/app.css', 'js/plan.js', 'js/fff.js', 'js/strava.js', 'js/calendar.js', 'js/app.js',
+  './', 'index.html', 'css/app.css', 'js/i18n.js', 'js/plan.js', 'js/fff.js', 'js/strava.js', 'js/calendar.js', 'js/app.js',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
