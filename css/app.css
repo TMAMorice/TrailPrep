@@ -311,3 +311,4 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
 .card.fuel { background: var(--info-bg); color: var(--info-text); border-color: transparent; margin-top: 10px; }
 .card.fuel ul { margin: 2px 0 8px; padding-left: 18px; } .card.fuel li { margin: 2px 0; }
 .nextrun { border-left: 4px solid var(--accent); }
+.t-teamrun { --c: #1f8a5c; }
