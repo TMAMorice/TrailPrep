@@ -42,7 +42,17 @@
     st2.overrides['2026-12-09'] = [{ type: 'easy', title: 'Test', durationMin: 30, distanceKm: 5, rpe: 3 }];
     const p2 = Plan.generate(st2);
     ok(Plan.dayOf(p2, '2026-12-08').sessions.length === 0, 'override rest');
-    ok(Plan.dayOf(p2, '2026-12-09').sessions[0].title === 'Test', 'override session');
+    ok(Plan.dayOf(p2, '2026-12-09').sessions.some(s => s.title === 'Test'), 'override session');
+    // team run: fixed every Wednesday of the season, kept when the day is edited, never on a match day
+    ok(Plan.dayOf(p2, '2026-12-09').sessions.some(s => s.type === 'teamrun'), 'team run kept on an edited day');
+    for (const w of plan.weeks) for (const d of w.days) {
+      const tr = d.sessions.some(s => s.type === 'teamrun');
+      const expect = d.wd === 2 && d.date <= st.football.seasonEnd && !d.hasMatch && !d.raceDay && !d.preRace && !st.football.noTraining.includes(d.date);
+      ok(tr === expect, `team run on ${d.date}: ${tr} vs expected ${expect}`);
+      if (tr) ok(!d.sessions.some(s => ['quality', 'long', 'b2b'].includes(s.type)), `no hard session with the team run ${d.date}`);
+    }
+    const stNo = Plan.defaultState(); stNo.football.teamRun = false;
+    ok(!Plan.generate(stNo).weeks.some(w => w.days.some(d => d.sessions.some(s => s.type === 'teamrun'))), 'team run can be switched off');
     // weekly mode
     const st3 = Plan.defaultState();
     st3.football.matchMode = 'weekly'; st3.football.matches = [];
@@ -81,10 +91,10 @@
     const st5 = Plan.defaultState();
     const p5 = Plan.generate(st5);
     const mkA = (id, date, sport, min, km) => Strava.mapActivity({ id, start_date_local: date + 'T18:00:00Z', sport_type: sport, name: sport + ' ' + date, moving_time: min * 60, distance: km * 1000 });
-    [mkA(1, '2026-12-08', 'Run', 45, 7.2), mkA(2, '2026-12-10', 'TrailRun', 30, 4.8), mkA(3, '2026-12-11', 'Soccer', 70, 6),
+    [mkA(1, '2026-12-08', 'Run', 45, 7.2), mkA(2, '2026-12-09', 'TrailRun', 55, 8.5), mkA(3, '2026-12-11', 'Soccer', 70, 6),
      mkA(4, '2026-12-12', 'Run', 25, 4), mkA(5, '2026-12-09', 'Ride', 60, 25), mkA(6, '2026-12-08', 'WeightTraining', 25, 0)]
       .forEach(a => { st5.activities[a.id] = a; });
-    st5.logs['2026-12-10-easy'] = { status: 'done', durationMin: 33, distanceKm: 5, rpe: 3, note: 'manual' };
+    st5.logs['2026-12-09-teamrun'] = { status: 'done', durationMin: 60, distanceKm: 9, rpe: 3, note: 'manual' };
     const n5 = Strava.matchAll(st5, d => Plan.dayOf(p5, d), DAYS);
     const linked = Object.values(st5.activities).filter(a => a.sessionId).map(a => a.id + '→' + a.sessionId);
     log('Strava match: logged ' + n5 + ' | ' + linked.join(', '));
@@ -92,7 +102,7 @@
     ok(st5.activities['4'].sessionId === '2026-12-12-long', 'Sat run → Sat long run');
     ok(st5.activities['1'].sessionId === '2026-12-08-quality', 'run → Tue quality');
     ok(st5.activities['3'].sessionId === '2026-12-11-training' && st5.logs['2026-12-11-training'].durationMin === 70, 'soccer → training, 70 min');
-    ok(st5.logs['2026-12-10-easy'].note === 'manual' && st5.logs['2026-12-10-easy'].activityId === '2', 'manual log kept, linked');
+    ok(st5.logs['2026-12-09-teamrun'].note === 'manual' && st5.logs['2026-12-09-teamrun'].activityId === '2', 'manual log kept, linked (team run)');
     ok(!st5.activities['5'].sessionId, 'ride stays an extra');
     ok(Strava.matchAll(st5, d => Plan.dayOf(p5, d), DAYS) === 0, 'matching is idempotent');
 
