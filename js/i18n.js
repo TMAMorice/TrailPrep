@@ -382,6 +382,9 @@
     '{n} sessions — tap "Add All"': '{n} séances — touche « Tout ajouter »', 'TrailPrep plan': 'Plan TrailPrep',
 
     // ---- sync & messages
+    'Strava · syncing…': 'Strava · synchronisation…', 'just now': 'à l’instant', '{m} min ago': 'il y a {m} min', 'today': 'aujourd’hui',
+    '✓ {t} ({d}) filled from Strava: {w}': '✓ {t} ({d}) rempli depuis Strava : {w}',
+    '✓ {n} sessions filled from Strava, including {t} ({d})': '✓ {n} séances remplies depuis Strava, dont {t} ({d})',
     'Syncing with Strava…': 'Synchronisation avec Strava…', 'Importing your Strava history since {d}…': 'Import de ton historique Strava depuis le {d}…',
     'Your level was set from Strava: {k} km/week, longest {l} km': 'Ton niveau a été réglé d’après Strava : {k} km/semaine, plus longue {l} km',
     '{a} new activities · {l} sessions logged': '{a} nouvelles activités · {l} séances enregistrées', 'Strava is up to date': 'Strava est à jour',

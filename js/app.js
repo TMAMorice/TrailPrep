@@ -4,7 +4,7 @@
   const { D, DAYS, DAYS_LONG, TYPES, PHASES, fmtDur, fmtPace } = Plan;
   const T = I18N.T;
   const KEY = 'trailprep.v1';
-  const APP_VERSION = '9';   // shown at the bottom of Settings — keep in step with VERSION in sw.js
+  const APP_VERSION = '10';   // shown at the bottom of Settings — keep in step with VERSION in sw.js
 
   // ---------- state ----------
   function loadState() {
@@ -186,7 +186,10 @@
     if (!stravaConnected()) {
       return `<div class="syncline">${T('Log your runs automatically:')} <button class="link" data-action="goto-settings">${T('connect Strava')}</button></div>`;
     }
-    const when = s.lastSync ? new Date(s.lastSync).toLocaleString(loc(), { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : T('never');
+    if (syncing) return `<div class="syncline">${T('Strava · syncing…')}</div>`;
+    const ago = s.lastSync ? Math.round((Date.now() - s.lastSync) / 60000) : null;
+    const when = ago == null ? T('never') : ago < 1 ? T('just now') : ago < 60 ? T('{m} min ago', { m: ago })
+      : new Date(s.lastSync).toLocaleString(loc(), { weekday: 'short', hour: '2-digit', minute: '2-digit' });
     return `<div class="syncline">${T('Strava · synced {w}', { w: when })}${s.lastError ? ' · <span class="err">' + esc(s.lastError) + '</span>' : ''}
       <button class="link" data-action="strava-sync">${T('Sync')}</button></div>`;
   }
@@ -706,7 +709,9 @@
     if (!stravaConnected() || syncing) return;
     syncing = true;
     if (manual) toast(T('Syncing with Strava…'));
+    if (ui.tab === 'today' || ui.tab === 'plan') render(true);   // show "syncing…"
     const cfg = state.strava;
+    const before = new Set(Object.keys(state.logs).filter(id => state.logs[id].source === 'strava'));
     try {
       // full history once (from profile.historyFrom, default 1 July), then only the last few days
       const p = state.profile;
@@ -726,13 +731,28 @@
       const logged = Strava.matchAll(state, d => Plan.dayOf(plan, d), DAYS);
       cfg.lastSync = Date.now(); cfg.lastError = null; cfg.historyFrom = histFrom;
       const applied = backfill && autoApplyFitness();
+      // sessions just filled from Strava (newest first), to tell the user which ones
+      const filled = Object.keys(state.logs).filter(id => state.logs[id].source === 'strava' && !before.has(id)).sort().reverse();
+      syncing = false;
       persist(); render(true);
       if (applied) toast(T('Your level was set from Strava: {k} km/week, longest {l} km', { k: p.currentWeeklyKm, l: p.longestRecentKm }));
+      else if (filled.length && !backfill) toast(filledMessage(filled));
       else if (manual || added) toast(added ? T('{a} new activities · {l} sessions logged', { a: added, l: logged }) : T('Strava is up to date'));
     } catch (e) {
-      cfg.lastError = e.message; persist();
-      if (manual) { toast(e.message); render(true); }
+      cfg.lastError = e.message; syncing = false; persist();
+      render(true);
+      if (manual) toast(e.message);
     } finally { syncing = false; }
+  }
+
+  function filledMessage(ids) {
+    const id = ids[0], lg = state.logs[id];
+    const date = id.slice(0, 10), s = D.valid(date) ? findSession(date, id) : null;
+    const what = [lg.distanceKm ? String(lg.distanceKm).replace('.', I18N.lang === 'fr' ? ',' : '.') + ' km' : '', lg.durationMin ? fmtDur(lg.durationMin) : ''].filter(Boolean).join(' · ');
+    const name = s ? s.title : T('Session');
+    const day = date === today() ? T('today') : D.valid(date) ? fmtDay(date) : '';
+    if (ids.length === 1) return T('✓ {t} ({d}) filled from Strava: {w}', { t: name, d: day, w: what });
+    return T('✓ {n} sessions filled from Strava, including {t} ({d})', { n: ids.length, t: name, d: day });
   }
 
   async function finishStravaConnect(code) {
@@ -759,7 +779,8 @@
 
   function maybeAutoSync() {
     const s = state.strava || {};
-    if (stravaConnected() && (!s.lastSync || Date.now() - s.lastSync > 30 * 60 * 1000)) syncStrava(false);
+    // every time the app is opened or comes back on screen (at most once a minute)
+    if (stravaConnected() && (!s.lastSync || Date.now() - s.lastSync > 60 * 1000)) syncStrava(false);
   }
 
   function activitySheet(id) {
