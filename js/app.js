@@ -4,6 +4,7 @@
   const { D, DAYS, DAYS_LONG, TYPES, PHASES, fmtDur, fmtPace } = Plan;
   const T = I18N.T;
   const KEY = 'trailprep.v1';
+  const APP_VERSION = '8 (FR)';   // shown at the bottom of Settings — keep in step with VERSION in sw.js
 
   // ---------- state ----------
   function loadState() {
@@ -500,7 +501,7 @@
         <div class="btns"><button data-action="clear-overrides">${T('Remove all plan edits ({n})', { n: Object.keys(state.overrides).length })}</button></div>
         <div class="btns"><button class="danger" data-action="reset">${T('Reset everything')}</button></div>
       </div>
-      <p class="small muted center">TrailPrep · plan engine v1</p>`;
+      <p class="small muted center">TrailPrep · version ${APP_VERSION}</p>`;
   }
 
   function stravaSettings() {
@@ -1194,7 +1195,15 @@ Rules: an override replaces ALL running/strength sessions of that date; [] means
   });
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('sw.js').catch(() => { /* offline mode unavailable */ });
+    // when a new version takes over, reload once so the new files are used right away
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !reloaded) { reloaded = true; location.reload(); }
+    });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+      .then(reg => { document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); }); })
+      .catch(() => { /* offline mode unavailable */ });
   }
 
   const initTab = location.hash.slice(1);

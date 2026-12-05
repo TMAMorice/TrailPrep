@@ -1,13 +1,13 @@
 /* TrailPrep service worker - offline cache of the app shell.
  * Bump VERSION whenever you deploy a change so phones pick it up. */
-const VERSION = 'trailprep-v7';
+const VERSION = 'trailprep-v8';
 const SHELL = [
-  './', 'index.html', 'css/app.css', 'js/i18n.js', 'js/plan.js', 'js/fff.js', 'js/strava.js', 'js/calendar.js', 'js/app.js',
+  './', 'index.html', 'css/app.css?v=8', 'js/i18n.js?v=8', 'js/plan.js?v=8', 'js/fff.js?v=8', 'js/strava.js?v=8', 'js/calendar.js?v=8', 'js/app.js?v=8',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -17,10 +17,11 @@ self.addEventListener('activate', e => {
 });
 
 // Network first (so updates arrive), cache as fallback when offline.
+// cache: 'no-cache' makes the phone re-check every file with GitHub instead of reusing a stale copy.
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request.url, { cache: 'no-cache' })
       .then(res => { const copy = res.clone(); caches.open(VERSION).then(c => c.put(e.request, copy)); return res; })
       .catch(() => caches.match(e.request).then(r => r || caches.match('index.html')))
   );

@@ -48,7 +48,7 @@ The app must be served over HTTPS. The simplest free option is **GitHub Pages**,
 Alternative: <https://app.netlify.com/drop>. Drag this folder onto the page; you need a free account to keep the site.
 
 ### Updating the app later
-Upload the changed files again. Also change `VERSION` in `sw.js` (e.g. `trailprep-v2`) so the phone picks up the new version. Your data is not affected.
+Upload the changed files again. Use the same new number in three places: `VERSION` in `sw.js` (e.g. `trailprep-v9`), the `?v=9` tags in `index.html` and `sw.js`, and `APP_VERSION` in `js/app.js`. That number shows at the bottom of Settings, so you can see which version the phone runs. The app checks for updates each time it comes back on screen and reloads itself. Your data is not affected.
 
 ### Backups
 *Settings → Export backup* saves a JSON file (to Files, AirDrop, email…). *Import backup* restores it. Do this from time to time: if you delete the app from the home screen, iOS deletes its data too.
