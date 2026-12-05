@@ -11,6 +11,7 @@ It's a web app (PWA). You install it on the iPhone from Safari with "Add to Home
   - No running on football days.
   - The day before a match is rest; the day after is rest or recovery.
   - No hard session next to a match when it can be avoided.
+  - **Team run every Wednesday of the season** (60', the squad running together). It's fixed like football: edits never remove it, and it's skipped on match days and cancelled-training dates. It counts in the week's running km, so the plan adds fewer easy runs. Those weeks have at most one quality session, and recovery weeks have none. You can change the day and duration, or switch it off, in the Football tab.
   - A match counts as the week's intensity, so there is one less quality session that week.
   - Running volume is reduced in football weeks.
   - **Rule: the long run is always on the weekend.** It's on Saturday by default, even when there's a match on Sunday; it's then capped at 2h30 (adjustable in Settings) and kept easy. Sunday is used only when Saturday is taken (a Saturday match or race) and Sunday has no match. Back-to-backs (Saturday + Sunday) happen only on weekends without football. A weekday is a last resort, if both weekend days are taken.
