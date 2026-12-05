@@ -97,7 +97,8 @@
         }
       }
     }
-    const head = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//TrailPrep//Training plan//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:TrailPrep'];
+    const head = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//TrailPrep//Training plan//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:TrailPrep',
+      'REFRESH-INTERVAL;VALUE=DURATION:PT6H', 'X-PUBLISHED-TTL:PT6H'];   // subscribed calendar: re-check every 6 h
     const text = [...head, ...ev, 'END:VCALENDAR'].map(fold).join('\r\n') + '\r\n';
     return { text, count };
   }

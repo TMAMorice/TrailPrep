@@ -4,7 +4,7 @@
   const { D, DAYS, DAYS_LONG, TYPES, PHASES, fmtDur, fmtPace } = Plan;
   const T = I18N.T;
   const KEY = 'trailprep.v1';
-  const APP_VERSION = '8 (FR)';   // shown at the bottom of Settings — keep in step with VERSION in sw.js
+  const APP_VERSION = '9';   // shown at the bottom of Settings — keep in step with VERSION in sw.js
 
   // ---------- state ----------
   function loadState() {
@@ -610,16 +610,73 @@
       ${chk('calendar.evening', c.evening, T('Also remind me at 20:00 the evening before'))}
       ${chk('calendar.strength', c.strength, T('Include strength sessions'))}
       ${chk('calendar.football', c.football, T('Include football (training and matches)'))}
+      <p class="small muted">${T('Reminders come from the Calendar app, so they work even when TrailPrep is closed.')}</p>
+
+      <h3>${T('1. Automatic calendar (recommended)')}</h3>
+      <p class="small">${T('A calendar on the iPhone that follows your plan and updates itself, without duplicates. One-time setup:')}</p>
+      <ol class="steps small">
+        <li>${T('Tap <b>Save the calendar file</b> → <b>Save to Files</b>. It contains the whole plan.')}</li>
+        <li>${T('Upload <b>trailprep.ics</b> to your GitHub repository, next to index.html (on the iPhone: github.com in Safari → your repository → <b>Add file</b> → <b>Upload files</b> → pick it in Files → <b>Commit changes</b>).')}</li>
+        <li>${T('Wait 2–3 minutes, tap <b>Check</b>, then <b>Subscribe</b> → <b>Subscribe</b>. In the next screen, turn <b>off</b> “Remove Alerts” to keep the reminders, then tap <b>Add</b>.')}</li>
+      </ol>
+      <div class="btns"><button class="primary" data-action="cal-sub-file">${T('Save the calendar file')}</button><button data-action="cal-check">${T('Check')}</button></div>
+      ${ui.calStatus ? `<p class="small"><b>${esc(ui.calStatus)}</b></p>` : ''}
+      <div class="btns"><a class="button primary" href="${esc(calendarUrl().replace(/^https?:/, 'webcal:'))}">${T('Subscribe')}</a></div>
+      <p class="small muted">${T('If Subscribe does nothing: iPhone Settings → Calendar → Accounts → Add Account → Other → Add Subscribed Calendar, and paste this address:')}</p>
+      <div class="grid2"><input readonly value="${esc(calendarUrl())}"><button data-action="copy-cal-url">${T('Copy')}</button></div>
+      <p class="small muted">${T('When the plan changes, save and upload the file again: the iPhone updates the calendar by itself (Settings → Calendar → Accounts → Fetch sets how often). Note: the file is public — anyone who has the link can see your training plan.')}</p>
+
+      <h3>${T('2. Quick: by e-mail')}</h3>
       <label>${T('Period')}${sel('calendar.weeks', c.weeks, [[4, T('Next 4 weeks')], [8, T('Next 8 weeks')], [0, T('Until the race')]])}</label>
-      <div class="btns"><button class="primary" data-action="cal-open">${T('Add to iPhone Calendar')}</button><button data-action="cal-share">${T('Share .ics file')}</button></div>
+      <ol class="steps small">
+        <li>${T('Tap <b>Send the file</b> → <b>Mail</b> and send it to yourself.')}</li>
+        <li>${T('Open the e-mail on the iPhone, tap the <b>trailprep.ics</b> attachment → <b>Add All</b>. Tip: first create a calendar named “TrailPrep” in the Calendar app and pick it.')}</li>
+        <li>${T('If the plan changes, delete that calendar and do it again, otherwise you get duplicates.')}</li>
+      </ol>
+      <div class="btns"><button data-action="cal-share">${T('Send the file')}</button></div>
       ${c.lastExport ? `<p class="small muted">${T('Last export:')} ${fmtShort(c.lastExport)}.</p>` : ''}
-      <details><summary class="small">${T('How it works')}</summary><ol class="steps small">
-        <li>${T('Tap <b>Add to iPhone Calendar</b>. iOS shows the list of events: tap <b>Add All</b> and pick a calendar. Tip: first create a calendar named "TrailPrep" in the Calendar app.')}</li>
-        <li>${T('If nothing happens, tap <b>Share .ics file</b> → <b>Save to Files</b>, then open the file in the Files app and tap <b>Add All</b>.')}</li>
-        <li>${T('Reminders come from the Calendar app, so they work even when TrailPrep is closed.')}</li>
-        <li>${T('When the plan changes (edits, Claude, new matches), export again. To avoid duplicates, delete the "TrailPrep" calendar first (Calendar → Calendars → ⓘ → Delete), recreate it, then add the events again.')}</li>
-      </ol></details>
     </div>`;
+  }
+
+  const calendarUrl = () => location.origin + location.pathname.replace(/[^/]*$/, '') + 'trailprep.ics';
+  const standalone = () => !!(navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
+
+  // full plan (from the plan start to the race): stable content, for the subscribed calendar
+  function subscriptionText() {
+    return TrailCalendar.build(plan, state, Object.assign({}, state.calendar, { from: plan.start, weeks: 0, url: location.origin + location.pathname }), Plan).text;
+  }
+  const icsBody = t => t.replace(/\r?\n /g, '').split(/\r?\n/).filter(l => !/^DTSTAMP:/.test(l)).join('\n');
+
+  async function shareIcs(text, title) {
+    const file = new File([text], 'trailprep.ics', { type: 'text/calendar' });
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title });
+        return true;
+      }
+    } catch (e) {
+      if (e && e.name === 'AbortError') return false;
+    }
+    if (standalone()) { toast(T('Sharing is not available here — open the app in Safari, or use the PC (Export / Import backup)')); return false; }
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'trailprep.ics';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return true;
+  }
+
+  async function calendarCheck() {
+    ui.calStatus = T('Checking…'); render(true);
+    try {
+      const r = await fetch(calendarUrl() + '?t=' + Date.now(), { cache: 'no-store' });
+      if (r.status === 404) ui.calStatus = T('trailprep.ics is not on your site yet (or GitHub is still publishing it).');
+      else if (!r.ok) ui.calStatus = T('Could not check (error {s}).', { s: r.status });
+      else ui.calStatus = icsBody(await r.text()) === icsBody(subscriptionText())
+        ? T('✓ The file online is up to date. You can subscribe.')
+        : T('The file online is not the current plan — save and upload it again.');
+    } catch (e) { ui.calStatus = T('No connection — try again.'); }
+    render(true);
   }
 
   function calendarFile() {
@@ -631,32 +688,16 @@
     return res;
   }
 
-  function calendarOpen() {
-    const res = calendarFile();
-    if (!res) return;
-    // iOS Safari opens text/calendar content in the "Add events" sheet
-    const a = document.createElement('a');
-    a.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(res.text);
-    a.rel = 'noopener';
-    document.body.appendChild(a); a.click(); a.remove();
-    toast(T('{n} sessions — tap "Add All"', { n: res.count }));
-  }
-
   async function calendarShare() {
     const res = calendarFile();
     if (!res) return;
-    const file = new File([res.text], 'trailprep.ics', { type: 'text/calendar' });
-    try {
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: T('TrailPrep plan') });
-        return;
-      }
-    } catch (e) { if (e && e.name === 'AbortError') return; }
-    const url = URL.createObjectURL(file);
-    const a = document.createElement('a');
-    a.href = url; a.download = 'trailprep.ics';
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    if (await shareIcs(res.text, T('TrailPrep plan'))) toast(T('{n} sessions — tap "Add All"', { n: res.count }));
+  }
+
+  async function calendarSubscriptionFile() {
+    const text = subscriptionText();
+    state.calendar.lastExport = today(); persist();
+    if (await shareIcs(text, 'trailprep.ics')) { ui.calStatus = ''; toast(T('Now upload trailprep.ics to GitHub')); }
   }
 
   // ---------- Strava sync ----------
@@ -1099,8 +1140,10 @@ Rules: an override replaces ALL running/strength sessions of that date; [] means
     },
     'copy-code': async () => { toast(await copyText(ui.stravaCode) ? T('Code copied') : T('Copy failed — select it by hand')); },
     'strava-sync': () => syncStrava(true),
-    'cal-open': () => calendarOpen(),
     'cal-share': () => calendarShare(),
+    'cal-sub-file': () => calendarSubscriptionFile(),
+    'cal-check': () => calendarCheck(),
+    'copy-cal-url': async () => { toast(await copyText(calendarUrl()) ? T('Address copied') : T('Copy failed — select it by hand')); },
     'apply-fitness': () => {
       if (applyFitness(fitnessNow())) { persist(); render(true); toast(T('Level updated from Strava — plan recalculated')); }
     },

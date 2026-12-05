@@ -210,7 +210,7 @@ button, .button {
   min-height: 42px; padding: 8px 14px; border-radius: 11px;
   border: 1px solid var(--border); background: var(--surface); cursor: pointer; text-decoration: none; font-weight: 600;
 }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+button.primary, .button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 button.danger { color: var(--c-race); border-color: color-mix(in srgb, var(--c-race) 40%, var(--border)); }
 button:disabled { opacity: .35; }
 button.icon { min-height: 34px; min-width: 34px; padding: 4px 8px; border: 0; background: transparent; color: var(--muted); font-size: 1.1rem; }
