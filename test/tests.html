@@ -4,6 +4,7 @@
 <script src="../js/plan.js"></script>
 <script src="../js/fff.js"></script>
 <script src="../js/strava.js"></script>
+<script src="../js/calendar.js"></script>
 <script>
 (async function () {
   const out = [];
@@ -22,7 +23,9 @@
       for (const d of w.days) {
         const runs = d.sessions.filter(Plan.isRun);
         ok(!(d.football.length && runs.length), `run on football day ${d.date}`);
-        ok(!(d.preMatch && d.sessions.some(s => ['long', 'b2b', 'quality'].includes(s.type))), `hard session day before match ${d.date}`);
+        ok(!(d.preMatch && d.sessions.some(s => ['b2b', 'quality'].includes(s.type))), `hard session day before match ${d.date}`);
+        const lg = d.sessions.find(s => s.type === 'long');
+        ok(!(d.preMatch && lg && lg.durationMin > st.profile.maxWeekdayLongMin), `uncapped long run the day before a match ${d.date}`);
         ok(d.sessions.filter(s => s.type === 'strength').length <= 1, `2 strength sessions ${d.date}`);
       }
       if (w.phase !== 'race') ok(w.days.some(d => !d.football.length && !d.sessions.length), `no rest day in week ${w.index + 1}`);
@@ -85,12 +88,78 @@
     const n5 = Strava.matchAll(st5, d => Plan.dayOf(p5, d), DAYS);
     const linked = Object.values(st5.activities).filter(a => a.sessionId).map(a => a.id + '→' + a.sessionId);
     log('Strava match: logged ' + n5 + ' | ' + linked.join(', '));
-    ok(n5 === 3, 'strava should log 3 sessions (Tue run, Tue strength, Fri football), got ' + n5);
+    ok(n5 === 4, 'strava should log 4 sessions (Tue run, Tue strength, Fri football, Sat long), got ' + n5);
+    ok(st5.activities['4'].sessionId === '2026-12-12-long', 'Sat run → Sat long run');
     ok(st5.activities['1'].sessionId === '2026-12-08-quality', 'run → Tue quality');
     ok(st5.activities['3'].sessionId === '2026-12-11-training' && st5.logs['2026-12-11-training'].durationMin === 70, 'soccer → training, 70 min');
     ok(st5.logs['2026-12-10-easy'].note === 'manual' && st5.logs['2026-12-10-easy'].activityId === '2', 'manual log kept, linked');
-    ok(!st5.activities['4'].sessionId && !st5.activities['5'].sessionId, 'Sat run + ride stay extras');
+    ok(!st5.activities['5'].sessionId, 'ride stays an extra');
     ok(Strava.matchAll(st5, d => Plan.dayOf(p5, d), DAYS) === 0, 'matching is idempotent');
+
+    // RULE: long run always on the weekend — Saturday by default, Sunday only if Sunday has no match
+    const weekendRule = (pl, name) => pl.weeks.forEach(w => {
+      if (w.phase === 'race' || w.tuneUp || w.longMin === 0) return;
+      const L = w.days.find(d => d.sessions.some(s => s.type === 'long'));
+      ok(L && L.wd >= 5, `${name}: long run on the weekend (week of ${w.monday}), got ${L ? DAYS[L.wd] : 'none'}`);
+      const sat = w.days[5], satBlocked = sat.football.length || sat.raceDay || sat.preRace || sat.postRace;
+      if (L && L.wd === 6) ok(!L.hasMatch && satBlocked, `${name}: Sunday long run only when Saturday is taken and Sunday has no match (${w.monday})`);
+    });
+    weekendRule(plan, 'default');
+    const st6 = Plan.defaultState();
+    st6.profile.races.push({ date: '2027-01-12', name: 'Tue race', distanceKm: 15, elevationM: 200 });   // Tue → Sat/Sun of the week before are "near race"
+    const p6 = Plan.generate(st6);
+    weekendRule(p6, 'race on Tuesday');
+    const w6 = p6.weeks[Plan.weekIndexOf(p6, '2027-01-10')];
+    log('Week before a Tuesday race: ' + w6.days.map(d => DAYS[d.wd] + ':' + ([...d.football, ...d.sessions].map(s => s.type).join('+') || '-')).join(' ') + ' | ' + w6.warnings.join(' / '));
+
+    // fitness from Strava history
+    const acts = {};
+    let id = 100;
+    for (let dte = '2026-07-06'; dte < '2026-12-07'; dte = D.add(dte, 7)) {   // 3 runs/week + 1 football
+      const late = dte >= '2026-11-09';
+      [[1, 8, 50, 40], [3, 6, 38, 20], [6, late ? 18 : 12, late ? 120 : 80, 250]].forEach(([o, km, min, el]) => {
+        const a = Strava.mapActivity({ id: id++, start_date_local: D.add(dte, o) + 'T09:00:00Z', sport_type: 'Run', name: 'r', moving_time: min * 60, distance: km * 1000, total_elevation_gain: el });
+        acts[a.id] = a;
+      });
+      const f = Strava.mapActivity({ id: id++, start_date_local: D.add(dte, 4) + 'T19:00:00Z', sport_type: 'Soccer', name: 'foot', moving_time: 90 * 60, distance: 7000 });
+      acts[f.id] = f;
+    }
+    const fit = Plan.fitness(acts, '2026-12-07');
+    log('Fitness: ' + JSON.stringify(Object.assign({}, fit, { weeks: fit.weeks.length })));
+    ok(fit.since === '2026-07-07' && fit.until === '2026-12-06', 'fitness range');
+    ok(fit.avg4 === 32 && fit.longest8 === 18 && fit.runsPerWeek4 === 3, 'fitness 4-week avg 32 km, longest 18 km');
+    ok(fit.footPerWeek4 === 1 && fit.trend === 'up', 'fitness football + trend');
+    ok(fit.easyPaceSec >= 330 && fit.easyPaceSec <= 400, 'easy pace plausible ' + fit.easyPaceSec);
+    ok(fit.suggest.currentWeeklyKm === 32 && fit.suggest.longestRecentKm === 18, 'suggested level');
+    ok(Plan.fitness({}, '2026-12-07') === null, 'no activities → null');
+
+    // session guide: every generated session has steps; long runs get a fuelling plan
+    for (const w of plan.weeks) for (const d of w.days) for (const s of d.sessions) {
+      const g = Plan.guide(s, st.profile, w.phase);
+      ok(g.steps.length > 0, `guide steps for ${s.id}`);
+      ok(g.steps.every(x => x.label && (x.effort === undefined || x.effort)), `guide step fields ${s.id}`);
+      if (s.type === 'long' && s.durationMin >= 90) ok(g.fuel && g.fuel.during.length >= 2 && /g per hour/.test(g.fuel.during[0]), `fuel plan for ${s.id}`);
+    }
+    const lr = plan.weeks.flatMap(w => w.days.flatMap(d => d.sessions.map(s => ({ s, w })))).find(x => x.s.type === 'long' && x.s.durationMin >= 150);
+    const lg = Plan.guide(lr.s, st.profile, lr.w.phase);
+    log('Guide ' + lr.s.id + ': ' + lg.steps.map(x => x.label + ' ' + x.dur + ' [' + x.effort + ']').join(' | ') + ' || fuel: ' + lg.fuel.carbs + ' ; ' + lg.fuel.during.join(' / '));
+    const og = Plan.guide({ type: 'easy', title: 'Claude run', durationMin: 40, rpe: 3, details: 'x' }, st.profile, 'build');
+    ok(og.steps.length === 1 && og.steps[0].effort === 'easy' && !og.fuel, 'generic guide for an edited session');
+    ok(Plan.guide({ type: 'easy', durationMin: 30, rpe: 3 }, st.profile, 'base').fuel === null, 'no fuel plan for 30 min');
+
+    // iPhone calendar export
+    const cal = TrailCalendar.build(plan, st, { from: '2026-12-07', weeks: 4, url: 'https://example.org/' }, Plan);
+    const runs4 = plan.weeks.slice(0, 4).flatMap(w => w.days.flatMap(d => d.sessions.filter(Plan.isRun))).length;
+    log('Calendar: ' + cal.count + ' events, ' + cal.text.length + ' chars');
+    ok(cal.count === runs4, `calendar has all runs of 4 weeks (${cal.count} vs ${runs4})`);
+    ok(cal.text.startsWith('BEGIN:VCALENDAR\r\n') && cal.text.trim().endsWith('END:VCALENDAR'), 'ics envelope');
+    ok((cal.text.match(/BEGIN:VALARM/g) || []).length === cal.count * 2, 'two reminders per event');
+    ok(cal.text.split('\r\n').every(l => new TextEncoder().encode(l).length <= 75), 'ics lines folded to 75 octets');
+    ok(/DTSTART:20261212T093000/.test(cal.text), 'Saturday long run at the weekend time');
+    ok(/DTSTART:20261208T183000/.test(cal.text), 'Tuesday run at the weekday time');
+    ok(/TRIGGER:-PT1350M/.test(cal.text), 'evening-before reminder (20:00 → 18:30 next day = 1350 min)');
+    const calF = TrailCalendar.build(plan, st, { from: '2026-12-07', weeks: 1, football: true, strength: true, alarmMin: 0, evening: false }, Plan);
+    ok(/DTSTART:20261213T150000/.test(calF.text) && !/VALARM/.test(calF.text), 'football at match time, no reminders when disabled');
 
     const simple = FFF.parse('20/12/2026 15h00 vs Test FC', 'ST JACUT');
     ok(simple.length === 1 && simple[0].date === '2026-12-20', 'simple format ' + JSON.stringify(simple));
@@ -141,7 +210,7 @@ document.getElementById('app').addEventListener('load', function () {
     Object.assign(S.strava, { clientId: '123', clientSecret: 's', accessToken: 'a', refreshToken: 'r', expiresAt: Date.now() / 1000 + 3600 });
     const fake = [
       { id: 11, start_date_local: '2026-12-08T18:00:00Z', sport_type: 'Run', name: 'Hill sprints', moving_time: 2700, distance: 7100 },
-      { id: 12, start_date_local: '2026-12-12T10:00:00Z', sport_type: 'Run', name: 'Saturday jog', moving_time: 1500, distance: 4000 },
+      { id: 12, start_date_local: '2026-12-12T10:00:00Z', sport_type: 'Ride', name: 'Saturday ride', moving_time: 3600, distance: 25000 },
     ];
     let calls = [];
     win.fetch = async (url, opt) => { calls.push(String(url).split('?')[0]); return { ok: true, status: 200, json: async () => (String(url).includes('page=1') ? fake : []) }; };

@@ -15,6 +15,7 @@
       football: Object.assign({}, def.football, s.football),
       overrides: s.overrides || {}, logs: s.logs || {}, coachHistory: s.coachHistory || [],
       strava: Object.assign({}, def.strava, s.strava), activities: s.activities || {},
+      calendar: Object.assign({}, def.calendar, s.calendar),
     });
   }
   let state = loadState();
@@ -59,7 +60,42 @@
     const d = dayFor(date);
     return [...d.football, ...d.sessions].find(s => s.id === id) || null;
   }
-  const strip = s => ({ type: s.type, title: s.title, durationMin: +s.durationMin || 0, distanceKm: +s.distanceKm || 0, rpe: +s.rpe || 3, details: s.details || '' });
+  const strip = s => Object.assign({ type: s.type, title: s.title, durationMin: +s.durationMin || 0, distanceKm: +s.distanceKm || 0, rpe: +s.rpe || 3, details: s.details || '' },
+    Array.isArray(s.steps) ? { steps: s.steps } : {}, s.where ? { where: s.where } : {}, s.bring ? { bring: s.bring } : {});
+
+  // "How to do it" block of the session sheet: steps with effort/pace, why, where, what to bring, fuelling.
+  function guideHtml(s, w) {
+    const g = Plan.guide(s, state.profile, w ? w.phase : 'build');
+    const pace = z => z.pace ? `${fmtPace(z.pace[0])}–${fmtPace(z.pace[1])}/km` : '';
+    const zByKey = Object.fromEntries(g.zones.map(z => [z.key, z]));
+    let h = '';
+    if (g.steps.length) {
+      h += `<h4>How to do it</h4><ol class="steps-guide">${g.steps.map(x => {
+        const z = zByKey[x.effort];
+        return `<li class="eff-${esc(x.effort)}"><div class="sg-h"><b>${esc(x.label)}</b><span>${esc(x.dur)}</span></div>
+          ${z ? `<div class="sg-eff">${esc(z.name)}${z.rpe !== '—' ? ' · RPE ' + esc(z.rpe) : ''}${pace(z) ? ' · ' + pace(z) : ''}</div>` : ''}
+          ${x.note ? `<div class="sg-note">${esc(x.note)}</div>` : ''}${x.rec ? `<div class="sg-rec">↺ ${esc(x.rec)}</div>` : ''}</li>`;
+      }).join('')}</ol>`;
+    }
+    if (g.zones.length) {
+      h += `<details class="mt"><summary class="small"><b>How should it feel?</b></summary><ul class="small feel">${g.zones.map(z =>
+        `<li><b>${esc(z.name)}</b>${z.rpe !== '—' ? ' (RPE ' + esc(z.rpe) + ')' : ''}${pace(z) ? ' · ' + pace(z) : ''}: ${esc(z.feel)}</li>`).join('')}</ul>
+        <p class="small muted">Paces come from your easy pace (${fmtPace(state.profile.easyPaceSec)}/km). On trail, hills or in the heat, go by feel, not by pace.</p></details>`;
+    }
+    if (g.why) h += `<p class="small"><b>Why:</b> ${esc(g.why)}</p>`;
+    if (g.where) h += `<p class="small"><b>Where:</b> ${esc(g.where)}</p>`;
+    if (g.bring) h += `<p class="small"><b>Bring:</b> ${esc(g.bring)}</p>`;
+    if (g.fuel) {
+      const f = g.fuel, li = a => a.map(t => `<li>${esc(t)}</li>`).join('');
+      h += `<div class="card fuel"><div class="fieldlabel">Eating &amp; drinking · carbs ${esc(f.carbs)} · water ${esc(f.water)}</div>
+        <b class="small">Before</b><ul class="small">${li(f.before)}</ul>
+        <b class="small">During</b><ul class="small">${li(f.during)}</ul>
+        <details><summary class="small">Food ideas (carbs)</summary><ul class="small">${li(f.examples)}</ul></details>
+        <b class="small">After</b><ul class="small">${li(f.after)}</ul></div>`;
+    }
+    if (g.notes) h += `<details class="mt"${g.steps.length ? '' : ' open'}><summary class="small">Coach notes</summary><p class="details">${esc(g.notes)}</p></details>`;
+    return h;
+  }
 
   // Replace the running/strength sessions of a day; keep logs attached to sessions that survive.
   function setDay(date, sessions) {
@@ -164,6 +200,16 @@
       <button class="link" data-action="hide-install">Hide</button></div>`;
   }
 
+  // first run from `from` onwards that is not logged yet
+  function nextRun(from) {
+    for (const w of plan.weeks) for (const d of w.days) {
+      if (d.date < from) continue;
+      const s = d.sessions.find(x => Plan.isRun(x) && !state.logs[x.id]);
+      if (s) return s;
+    }
+    return null;
+  }
+
   // ---------- views ----------
   function viewToday() {
     const p = state.profile, t = today();
@@ -190,6 +236,10 @@
       h += stravaLine();
       h += `<h2>Today <small>${fmtDay(t)}</small></h2>${dayBody(d)}`;
       h += `<h2>Tomorrow <small>${fmtDay(tm.date)}</small></h2>${dayBody(tm)}`;
+      const nr = nextRun(D.add(t, 2));
+      if (nr && ![d, tm].some(x => x && x.sessions.some(s => Plan.isRun(s) && !state.logs[s.id]))) {
+        h += `<h2>Next run <small>${fmtDay(nr.date)}</small></h2>${sessionCard(nr)}`;
+      }
       h += `<h2>This week</h2>${weekSummary(w)}`;
     } else {
       h += '<div class="card">Race done — congratulations! 🎉 Export your data from Settings to keep it.</div>';
@@ -388,6 +438,7 @@
         <button data-action="add-race">Add race</button>
       </div>
       <h2>Me</h2>
+      ${fitnessCard()}
       <div class="card form">
         <div class="grid2">
           ${inp('Plan start', 'profile.startDate', p.startDate, 'date', 'type="date"')}
@@ -397,14 +448,17 @@
         </div>
         <label>Max running days / week
           <select data-bind="profile.runDaysMax" data-kind="num">${[3, 4, 5, 6].map(n => `<option ${n === p.runDaysMax ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-        <label>Long run day when the weekend has a match
+        <p class="small muted">Long run: always on the weekend — Saturday, or Sunday when Sunday has no match.</p>
+        ${inp('Max long run the day before / after a match (min)', 'profile.maxWeekdayLongMin', p.maxWeekdayLongMin, 'num', 'type="number" inputmode="numeric"')}
+        <label>Fallback day if both weekend days are taken
           <select data-bind="profile.longRunWeekday" data-kind="num">${DAYS_LONG.slice(0, 5).map((d, i) => `<option value="${i}" ${i === p.longRunWeekday ? 'selected' : ''}>${d}</option>`).join('')}</select></label>
-        ${inp('Max weekday long run (min)', 'profile.maxWeekdayLongMin', p.maxWeekdayLongMin, 'num', 'type="number" inputmode="numeric"')}
         <label class="switch-row"><span>Strength sessions</span><input type="checkbox" data-bind="profile.strength" data-kind="bool" ${p.strength ? 'checked' : ''}></label>
         <p class="small muted">Plan: ${plan.weeks.length} weeks, peak ≈ ${plan.peakKm} km/week, longest run ≈ ${fmtDur(plan.lrPeak)}.</p>
       </div>
       <h2 id="strava">Strava</h2>
       ${stravaSettings()}
+      <h2 id="calendar">iPhone Calendar &amp; reminders</h2>
+      ${calendarSettings()}
       <h2>Data</h2>
       <div class="card form">
         <p class="small muted">Everything is stored on this phone only. Export a backup from time to time.</p>
@@ -456,6 +510,123 @@
     </div>`;
   }
 
+  // ---------- fitness from Strava history ----------
+  // Only complete weeks (Mon–Sun) before the current week are counted.
+  const fitnessNow = () => Plan.fitness(state.activities, today());
+
+  function applyFitness(fit) {
+    const p = state.profile, s = fit && fit.suggest;
+    if (!s) return false;
+    p.currentWeeklyKm = s.currentWeeklyKm;
+    p.longestRecentKm = s.longestRecentKm;
+    if (s.easyPaceSec) p.easyPaceSec = s.easyPaceSec;
+    p.levelFromStrava = today();
+    return true;
+  }
+
+  // After the first history import: set the level automatically if the plan has not started yet
+  // or the level still holds the placeholder values. Afterwards it is a button in Settings.
+  function autoApplyFitness() {
+    const p = state.profile;
+    if (p.levelFromStrava) return false;
+    const placeholders = p.currentWeeklyKm === 25 && p.longestRecentKm === 12 && p.easyPaceSec === 405;
+    if (!(today() < plan.start || placeholders)) return false;
+    const fit = fitnessNow();
+    if (!fit || fit.totalRuns < 3) return false;
+    return applyFitness(fit);
+  }
+
+  function fitnessCard() {
+    const fit = fitnessNow();
+    if (!fit) return stravaConnected() ? '<p class="small muted">No Strava history yet — tap Sync now in the Strava section.</p>' : '';
+    const p = state.profile, s = fit.suggest;
+    const trend = { up: '↗ rising', down: '↘ falling', stable: '→ stable' }[fit.trend];
+    const months = Object.entries(fit.months).map(([m, km]) =>
+      `${D.parse(m + '-01').toLocaleDateString('en-GB', { month: 'short' })} ${Math.round(km)}`).join(' · ');
+    const differs = s.currentWeeklyKm !== p.currentWeeklyKm || s.longestRecentKm !== p.longestRecentKm || (s.easyPaceSec && s.easyPaceSec !== p.easyPaceSec);
+    return `<div class="card form">
+      <div class="fieldlabel">Fitness from Strava · ${fmtShort(fit.since)} → ${fmtShort(fit.until)}</div>
+      <p class="small">Running: <b>${fit.avg4} km/week</b> over the last 4 weeks (12 weeks: ${fit.avg12}) ${trend} · ${fit.runsPerWeek4} runs/week<br>
+        Longest run: <b>${fit.longest8} km</b> in the last 8 weeks (since ${fmtShort(fit.since)}: ${fit.longestAll} km)<br>
+        Typical easy pace: <b>${fit.easyPaceSec ? fmtPace(fit.easyPaceSec) + '/km' : 'not enough runs'}</b> (adjusted for climbing)<br>
+        Football: ${fit.footPerWeek4} sessions/week (${fit.footMinPerWeek4} min)${fit.otherMinPerWeek4 ? ` · other sports ${fit.otherMinPerWeek4} min/week` : ''}<br>
+        Total: ${fit.totalRuns} runs, ${Math.round(fit.totalRunKm)} km</p>
+      <p class="small muted">km per month: ${months}</p>
+      ${differs ? `<button data-action="apply-fitness">Use as my level: ${s.currentWeeklyKm} km/week · longest ${s.longestRecentKm} km${s.easyPaceSec ? ' · ' + fmtPace(s.easyPaceSec) + '/km' : ''}</button>`
+        : `<p class="small muted">Your level below matches your Strava history${p.levelFromStrava ? ' (set ' + fmtShort(p.levelFromStrava) + ')' : ''}.</p>`}
+    </div>`;
+  }
+
+  function fitnessPrompt() {
+    const fit = fitnessNow();
+    if (!fit) return '';
+    return `\n- Fitness from Strava (${fit.since} → ${fit.until}): ${fit.avg4} km/week running over the last 4 weeks, ${fit.avg12} km/week over 12 weeks (trend ${fit.trend}), ${fit.runsPerWeek4} runs/week; longest run ${fit.longest8} km in the last 8 weeks (${fit.longestAll} km since ${fit.since}); typical easy pace ${fit.easyPaceSec ? fmtPace(fit.easyPaceSec) + '/km' : 'unknown'}; football ${fit.footPerWeek4} sessions/week (${fit.footMinPerWeek4} min); other sports ${fit.otherMinPerWeek4} min/week. Monthly running km: ${Object.entries(fit.months).map(([m, km]) => m + ' ' + Math.round(km)).join(', ')}.`;
+  }
+
+  // ---------- iPhone Calendar export ----------
+  function calendarSettings() {
+    const c = state.calendar;
+    const sel = (path, val, opts) => `<select data-bind="${path}" data-kind="num">${opts.map(([v, l]) => `<option value="${v}" ${v === val ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+    const chk = (path, val, label) => `<label class="switch-row"><span>${label}</span><input type="checkbox" data-bind="${path}" data-kind="bool" ${val ? 'checked' : ''}></label>`;
+    return `<div class="card form">
+      <p class="small">Put your runs in the iPhone Calendar app. Each event contains the instructions, and the iPhone shows a <b>reminder pop-up</b> before it.</p>
+      <div class="grid2">
+        <label>Weekday run time<input type="time" data-bind="calendar.weekdayTime" value="${esc(c.weekdayTime)}"></label>
+        <label>Weekend run time<input type="time" data-bind="calendar.weekendTime" value="${esc(c.weekendTime)}"></label>
+      </div>
+      <label>Reminder${sel('calendar.alarmMin', c.alarmMin, [[0, 'None'], [30, '30 min before'], [60, '1 hour before'], [120, '2 hours before']])}</label>
+      ${chk('calendar.evening', c.evening, 'Also remind me at 20:00 the evening before')}
+      ${chk('calendar.strength', c.strength, 'Include strength sessions')}
+      ${chk('calendar.football', c.football, 'Include football (training and matches)')}
+      <label>Period${sel('calendar.weeks', c.weeks, [[4, 'Next 4 weeks'], [8, 'Next 8 weeks'], [0, 'Until the race']])}</label>
+      <div class="btns"><button class="primary" data-action="cal-open">Add to iPhone Calendar</button><button data-action="cal-share">Share .ics file</button></div>
+      ${c.lastExport ? `<p class="small muted">Last export: ${fmtShort(c.lastExport)}.</p>` : ''}
+      <details><summary class="small">How it works</summary><ol class="steps small">
+        <li>Tap <b>Add to iPhone Calendar</b>. iOS shows the list of events: tap <b>Add All</b> and pick a calendar. Tip: first create a calendar named "TrailPrep" in the Calendar app.</li>
+        <li>If nothing happens, tap <b>Share .ics file</b> → <b>Save to Files</b>, then open the file in the Files app and tap <b>Add All</b>.</li>
+        <li>Reminders come from the Calendar app, so they work even when TrailPrep is closed.</li>
+        <li>When the plan changes (edits, Claude, new matches), export again. To avoid duplicates, delete the "TrailPrep" calendar first (Calendar → Calendars → ⓘ → Delete), recreate it, then add the events again.</li>
+      </ol></details>
+    </div>`;
+  }
+
+  function calendarFile() {
+    const c = state.calendar;
+    const from = today() > plan.start ? today() : plan.start;
+    const res = TrailCalendar.build(plan, state, Object.assign({}, c, { from, url: location.origin + location.pathname }), Plan);
+    if (!res.count) { toast('No sessions to export in this period'); return null; }
+    c.lastExport = today(); persist();
+    return res;
+  }
+
+  function calendarOpen() {
+    const res = calendarFile();
+    if (!res) return;
+    // iOS Safari opens text/calendar content in the "Add events" sheet
+    const a = document.createElement('a');
+    a.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(res.text);
+    a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+    toast(`${res.count} sessions — tap "Add All"`);
+  }
+
+  async function calendarShare() {
+    const res = calendarFile();
+    if (!res) return;
+    const file = new File([res.text], 'trailprep.ics', { type: 'text/calendar' });
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'TrailPrep plan' });
+        return;
+      }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'trailprep.ics';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
   // ---------- Strava sync ----------
   let syncing = false;
   async function syncStrava(manual) {
@@ -464,8 +635,14 @@
     if (manual) toast('Syncing with Strava…');
     const cfg = state.strava;
     try {
-      const startEpoch = D.parse(D.add(plan.start, -14)).getTime() / 1000;
-      const after = cfg.lastSync ? Math.max(startEpoch, cfg.lastSync / 1000 - 3 * 86400) : startEpoch;
+      // full history once (from profile.historyFrom, default 1 July), then only the last few days
+      const p = state.profile;
+      const histFrom = D.valid(p.historyFrom) && p.historyFrom < plan.start ? p.historyFrom : D.add(plan.start, -14);
+      const [hy, hm, hd] = histFrom.split('-').map(Number);
+      const histEpoch = new Date(hy, hm - 1, hd).getTime() / 1000;
+      const backfill = cfg.historyFrom !== histFrom || !cfg.lastSync;
+      if (backfill && manual) toast('Importing your Strava history since ' + fmtShort(histFrom) + '…');
+      const after = backfill ? histEpoch : cfg.lastSync / 1000 - 3 * 86400;
       const acts = await Strava.fetchActivities(cfg, after);
       let added = 0;
       acts.forEach(a => {
@@ -474,9 +651,11 @@
         state.activities[a.id] = Object.assign({}, a, old && old.sessionId ? { sessionId: old.sessionId } : {});
       });
       const logged = Strava.matchAll(state, d => Plan.dayOf(plan, d), DAYS);
-      cfg.lastSync = Date.now(); cfg.lastError = null;
+      cfg.lastSync = Date.now(); cfg.lastError = null; cfg.historyFrom = histFrom;
+      const applied = backfill && autoApplyFitness();
       persist(); render(true);
-      if (manual || added) toast(added ? `${added} new activit${added > 1 ? 'ies' : 'y'} · ${logged} session${logged === 1 ? '' : 's'} logged` : 'Strava is up to date');
+      if (applied) toast('Your level was set from Strava: ' + p.currentWeeklyKm + ' km/week, longest ' + p.longestRecentKm + ' km');
+      else if (manual || added) toast(added ? `${added} new activit${added > 1 ? 'ies' : 'y'} · ${logged} session${logged === 1 ? '' : 's'} logged` : 'Strava is up to date');
     } catch (e) {
       cfg.lastError = e.message; persist();
       if (manual) { toast(e.message); render(true); }
@@ -570,7 +749,8 @@
         <div><b>${s.distanceKm ? '~' + Math.round(s.distanceKm) + ' km' : '—'}</b><span>distance</span></div>
         <div><b>${s.rpe || '—'}</b><span>RPE target</span></div>
       </div>
-      <p class="details">${esc(s.details)}</p>
+      ${foot ? `<p class="details">${esc(s.details)}</p>` : guideHtml(s, w)}
+      <h4>Log it</h4>
       <form id="logform" class="form" data-id="${esc(id)}" data-date="${date}">
         <div class="seg">
           <label><input type="radio" name="status" value="done" ${log.status !== 'skipped' ? 'checked' : ''}><span>Done</span></label>
@@ -634,7 +814,7 @@
 
 ## Me and my race
 - Race: ${p.raceName} on ${p.raceDate} (${D.diff(t, p.raceDate)} days from today ${t}), ${p.distanceKm} km, ${p.elevationM} m D+, goal ${fmtDur(p.goalMinutes)}.
-- Easy pace about ${fmtPace(p.easyPaceSec)}/km. Running volume when the plan started: ${p.currentWeeklyKm} km/week. Max ${p.runDaysMax} running days/week.
+- Easy pace about ${fmtPace(p.easyPaceSec)}/km. Running volume when the plan started: ${p.currentWeeklyKm} km/week. Max ${p.runDaysMax} running days/week.${fitnessPrompt()}
 - I also play football (${f.team}): training on ${(f.trainingWeekdays || []).map(i => DAYS_LONG[i]).join(', ') || 'no day'} (${f.trainingMin} min), matches ${f.matchMin} min. Football is fixed: plan the running around it.
 - Current phase: ${wNow ? PHASES[wNow.phase].label + ' (week ' + (wNow.index + 1) + '/' + plan.weeks.length + ')' : '-'}.
 - Preparation races: ${(p.races || []).map(r => `${r.date} ${r.name} (${r.distanceKm} km, ${r.elevationM || 0} m D+)`).join('; ') || 'none'}.
@@ -661,7 +841,7 @@ ${msg || '(nothing specific — review my plan and adjust if needed)'}
   "football": { "addMatches": [ { "date": "YYYY-MM-DD", "label": "vs Opponent", "time": "15:00" } ], "removeMatches": ["YYYY-MM-DD"], "noTraining": ["YYYY-MM-DD"] },
   "note": "one-line summary of the change"
 }
-Rules: an override replaces ALL running/strength sessions of that date; [] means rest day. Never put football in "overrides". Keep the long-term progression unless I ask otherwise.`;
+Rules: an override replaces ALL running/strength sessions of that date; [] means rest day. Never put football in "overrides". Keep the long-term progression unless I ask otherwise. The long run is ALWAYS on the weekend: Saturday by default (even when there is a match on Sunday — then keep it easy and at most ${fmtDur(p.maxWeekdayLongMin)}), Sunday only if Sunday has no match.`;
   }
 
   function extractJson(text) {
@@ -886,6 +1066,11 @@ Rules: an override replaces ALL running/strength sessions of that date; [] means
     },
     'copy-code': async () => { toast(await copyText(ui.stravaCode) ? 'Code copied' : 'Copy failed — select it by hand'); },
     'strava-sync': () => syncStrava(true),
+    'cal-open': () => calendarOpen(),
+    'cal-share': () => calendarShare(),
+    'apply-fitness': () => {
+      if (applyFitness(fitnessNow())) { persist(); render(true); toast('Level updated from Strava — plan recalculated'); }
+    },
     'strava-disconnect': async () => {
       if (!confirm('Disconnect Strava? Imported activities and logs are kept.')) return;
       await Strava.deauthorize(state.strava);

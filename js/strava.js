@@ -74,7 +74,7 @@
   async function fetchActivities(cfg, afterEpoch) {
     await ensureToken(cfg);
     const out = [];
-    for (let page = 1; page <= 6; page++) {
+    for (let page = 1; page <= 12; page++) {   // up to 1200 activities (history import since July)
       const q = new URLSearchParams({ after: String(Math.floor(afterEpoch)), per_page: '100', page: String(page) });
       let r;
       try { r = await fetch(API + '/athlete/activities?' + q, { headers: { Authorization: 'Bearer ' + cfg.accessToken } }); }

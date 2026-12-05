@@ -295,3 +295,19 @@ input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color:
   max-width: calc(100vw - 32px); pointer-events: none;
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* session guide */
+.steps-guide { list-style: none; margin: 6px 0 4px; padding: 0; counter-reset: sg; }
+.steps-guide li { position: relative; margin: 0 0 8px; padding: 8px 10px 8px 14px; background: var(--surface-2); border-radius: 10px; border-left: 4px solid var(--e, var(--c-easy)); }
+.sg-h { display: flex; justify-content: space-between; gap: 8px; }
+.sg-h span { font-weight: 600; white-space: nowrap; }
+.sg-eff { font-size: 13px; color: var(--e, var(--c-easy)); font-weight: 600; margin-top: 2px; }
+.sg-note, .sg-rec { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.eff-easy, .eff-recovery, .eff-jog { --e: var(--c-easy); }
+.eff-steady, .eff-race { --e: var(--c-long); }
+.eff-threshold, .eff-hard, .eff-hill, .eff-max, .eff-strides { --e: var(--c-quality); }
+.eff-strength { --e: var(--c-strength); }
+.feel { padding-left: 18px; } .feel li { margin: 4px 0; }
+.card.fuel { background: var(--info-bg); color: var(--info-text); border-color: transparent; margin-top: 10px; }
+.card.fuel ul { margin: 2px 0 8px; padding-left: 18px; } .card.fuel li { margin: 2px 0; }
+.nextrun { border-left: 4px solid var(--accent); }

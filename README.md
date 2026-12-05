@@ -13,18 +13,21 @@ It's a web app (PWA). You install it on the iPhone from Safari with "Add to Home
   - No hard session next to a match when it can be avoided.
   - A match counts as the week's intensity, so there is one less quality session that week.
   - Running volume is reduced in football weeks.
-  - **Big long runs and back-to-backs go on free weekends.** On match weekends the long run moves to Wednesday (capped at 2h30, adjustable in Settings).
+  - **Rule: the long run is always on the weekend.** It's on Saturday by default, even when there's a match on Sunday; it's then capped at 2h30 (adjustable in Settings) and kept easy. Sunday is used only when Saturday is taken (a Saturday match or race) and Sunday has no match. Back-to-backs (Saturday + Sunday) happen only on weekends without football. A weekday is a last resort, if both weekend days are taken.
 - **FFF calendar** for ST JACUT ESP 2026-27 is pre-loaded. To update it (cup rounds, rescheduled games), copy the calendar from fff.fr and paste it in *Football → Import*.
 - **Preparation races** (Settings): e.g. the 30 km / 700 m D+ trail on 17 Apr 2027.
   - The race replaces that week's long run, and that week's volume is reduced by 20%.
   - Rest the day before and recovery the day after; no intensity or long run within 3 days of the race.
   - The following week's long run is shortened.
   - The app warns about football clashes (e.g. the match the day after the 17 April trail).
+- **Session guide**: tap a session to see what to do step by step (warm-up, main part, reps and recoveries, cool-down). Each step shows its effort, target pace (from your easy pace) and how it should feel. You also get why the session matters, where to do it and what to bring. Long runs, races and runs over 75' include an eating & drinking plan: before, carbs and water per hour with totals for that run, salt, food ideas, and recovery after. The Today screen shows your **next run**.
+- **iPhone Calendar & reminders** (Settings): exports your runs as an .ics file into the Calendar app. You choose the run times for weekdays and the weekend, a reminder 30'/1h/2h before plus one at 20:00 the evening before, and whether to include strength and football. Each event contains the instructions. Reminders are shown by the Calendar app, so no server is needed. Export again after the plan changes.
 - **Logging**: done / skipped, duration, distance, RPE and notes. Minutes played are logged for football.
 - **Strava sync** (Settings → Strava), with no server: you create your own Strava API app, and its Client ID / Secret stay on the phone.
   - Activities are imported when the app opens and matched to the plan. Runs match on the same day or ±1 day; *Soccer* matches football; strength matches strength.
   - Manual logs are never overwritten.
   - Unplanned activities show as "not planned" and count in the week's totals and the Claude prompt.
+  - The first sync imports the full history since 1 July 2026. From it, *Settings → Me → Fitness from Strava* computes km/week (last 4 and 12 weeks), longest run, typical easy pace (adjusted for climbing), and football and other sports per week. Before the plan starts, the app sets your level from it automatically; afterwards, a button applies it. The same summary goes into the Claude prompt.
   - Backups never contain the Strava keys.
 - **Edit the plan**: move a session, remove it, add a run, or make a day a rest day.
 - **Coach with Claude**: *Coach → Copy prompt* builds a prompt with your profile, football calendar, the next 3 weeks and your last 21 days of logs. Paste it into Claude, then paste Claude's answer back. The app previews the changes, applies them, and can undo them.
